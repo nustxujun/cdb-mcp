@@ -1,0 +1,21 @@
+[project]
+name = "cdb-mcp"
+version = "0.1.0"
+description = "MCP server for controlling CDB debugger via pseudo-terminal"
+requires-python = ">=3.10"
+dependencies = [
+    "mcp[cli]",
+    "pywinpty",
+    "aiohttp",
+    "pathspec",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project.scripts]
+cdb-mcp = "cdb_mcp.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cdb_mcp"]

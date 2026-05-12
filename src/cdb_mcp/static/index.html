@@ -1,0 +1,2902 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CDB Debugger</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/styles/vs2015.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/languages/cpp.min.js"></script>
+<style>
+:root {
+  --bg: #1e1e1e;
+  --bg-panel: #252526;
+  --bg-header: #2d2d2d;
+  --bg-input: #3c3c3c;
+  --bg-hover: #2a2d2e;
+  --bg-active: #094771;
+  --bg-tab: #2d2d2d;
+  --bg-tab-active: #1e1e1e;
+  --border: #3e3e42;
+  --text: #cccccc;
+  --text-dim: #858585;
+  --text-bright: #e0e0e0;
+  --accent: #007acc;
+  --accent-hover: #1c97ea;
+  --red: #f44747;
+  --green: #6a9955;
+  --yellow: #dcdcaa;
+  --blue: #569cd6;
+  --orange: #ce9178;
+  --bp-red: #e51400;
+  --bp-disabled: #848484;
+  --current-line: rgba(255,255,0,0.08);
+  --scrollbar: #424242;
+  --scrollbar-hover: #4f4f4f;
+  --resizer: #007acc;
+  font-size: 13px;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Consolas', 'Courier New', monospace;
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); }
+
+/* Main layout */
+#main { display: flex; flex: 1; overflow: hidden; }
+#left-col { display: flex; flex-direction: column; width: 250px; min-width: 120px; border-right: 1px solid var(--border); }
+#right-col { display: flex; flex-direction: column; flex: 1; min-width: 200px; }
+
+/* Resizer bars */
+.resizer-v {
+  width: 4px; cursor: col-resize; background: transparent;
+  flex-shrink: 0; z-index: 10;
+}
+.resizer-v:hover, .resizer-v.active { background: var(--resizer); }
+.resizer-h {
+  height: 4px; cursor: row-resize; background: transparent;
+  flex-shrink: 0; z-index: 10;
+}
+.resizer-h:hover, .resizer-h.active { background: var(--resizer); }
+
+/* Panel */
+.panel { display: flex; flex-direction: column; overflow: hidden; }
+.panel-header {
+  display: flex; align-items: center; padding: 4px 8px;
+  background: var(--bg-header); border-bottom: 1px solid var(--border);
+  user-select: none; cursor: pointer; flex-shrink: 0; min-height: 26px;
+}
+.panel-header .title { font-size: 11px; text-transform: uppercase; font-weight: 600; color: var(--text-dim); flex: 1; }
+.panel-header .collapse-btn {
+  width: 16px; height: 16px; display: flex; align-items: center; justify-content: center;
+  color: var(--text-dim); font-size: 10px; cursor: pointer;
+}
+.panel-header .collapse-btn:hover { color: var(--text); }
+.panel.collapsed .panel-body { display: none; }
+.panel.collapsed { flex: 0 0 auto !important; }
+.panel-body { flex: 1; min-height: 0; overflow: auto; position: relative; }
+
+/* Tabs */
+.tab-bar {
+  display: flex; background: var(--bg-tab); border-bottom: 1px solid var(--border);
+  flex-shrink: 0; overflow-x: auto; min-height: 28px;
+}
+.tab-bar .tab {
+  padding: 4px 12px; font-size: 12px; cursor: pointer; border-right: 1px solid var(--border);
+  color: var(--text-dim); white-space: nowrap; display: flex; align-items: center; gap: 6px;
+  user-select: none;
+}
+.tab-bar .tab:hover { color: var(--text); background: var(--bg-hover); }
+.tab-bar .tab.active { color: var(--text-bright); background: var(--bg-tab-active); border-bottom: 1px solid var(--accent); margin-bottom: -1px; }
+.tab-bar .tab .close-tab {
+  font-size: 14px; color: var(--text-dim); cursor: pointer; line-height: 1;
+}
+.tab-bar .tab .close-tab:hover { color: var(--red); }
+
+/* Source viewer */
+#source-area { flex: 1; min-height: 100px; display: flex; flex-direction: column; }
+#source-tabs { min-height: 28px; }
+#source-search-bar {
+  display: none; padding: 4px 8px; background: var(--bg-header);
+  border-bottom: 1px solid var(--border); gap: 6px; align-items: center;
+}
+#source-search-bar input {
+  flex: 1; background: var(--bg-input); border: 1px solid var(--border);
+  color: var(--text); padding: 2px 8px; font-family: inherit; font-size: 12px; outline: none;
+}
+#source-search-bar input:focus { border-color: var(--accent); }
+#source-search-bar .search-info { font-size: 11px; color: var(--text-dim); white-space: nowrap; }
+#source-search-bar button {
+  background: var(--bg-input); border: 1px solid var(--border); color: var(--text);
+  padding: 2px 6px; cursor: pointer; font-size: 12px;
+}
+#source-search-bar button:hover { background: var(--accent); color: #fff; }
+#source-content {
+  flex: 1; overflow: auto; position: relative; font-size: 13px; line-height: 18px;
+}
+.source-table { width: 100%; border-collapse: collapse; }
+.source-table td { padding: 0; vertical-align: top; white-space: pre; }
+.line-gutter {
+  width: 60px; min-width: 60px; text-align: right; padding-right: 12px !important;
+  color: var(--text-dim); user-select: none; position: relative; cursor: pointer;
+}
+.line-gutter:hover { color: var(--text); }
+.line-gutter .bp-marker {
+  position: absolute; left: 6px; top: 2px; width: 12px; height: 12px;
+  border-radius: 50%; background: var(--bp-red); display: none;
+}
+.line-gutter .bp-marker.active { display: block; }
+.line-gutter .bp-marker.disabled { background: var(--bp-disabled); display: block; }
+.line-code { padding-left: 8px !important; }
+.line-current { background: var(--current-line); }
+.line-current .line-gutter { color: var(--yellow); }
+.search-highlight { background: rgba(255,200,0,0.3); }
+.search-highlight-current { background: rgba(255,200,0,0.6); outline: 1px solid var(--yellow); }
+/* highlight.js overrides for inline use */
+.line-code code.hljs { background: transparent; padding: 0; margin: 0; display: inline; }
+.line-code .hljs { background: transparent; }
+/* UE macro highlighting */
+.hljs-ue-macro { color: #c586c0; font-weight: 600; }
+.hljs-ue-type { color: #4ec9b0; }
+
+/* Control bar */
+#control-bar {
+  display: flex; align-items: center; padding: 2px 8px; gap: 4px;
+  background: var(--bg-header); border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border); flex-shrink: 0; min-height: 28px;
+}
+#control-bar button {
+  background: var(--bg-input); border: 1px solid var(--border); color: var(--text);
+  padding: 2px 8px; cursor: pointer; border-radius: 3px; font-size: 12px;
+  display: flex; align-items: center; gap: 4px;
+}
+#control-bar button:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: #fff; }
+#control-bar button:disabled { opacity: 0.4; cursor: default; }
+#control-bar .separator { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
+
+/* Viewer area */
+#viewer-area { flex: 0 0 35%; min-height: 80px; display: flex; flex-direction: column; }
+
+/* CDB Console */
+#cdb-console { display: flex; flex-direction: column; height: 100%; }
+#cdb-console-output { flex: 1; overflow-y: auto; padding: 4px 8px; white-space: pre-wrap; word-break: break-all; font-size: 12px; }
+#cdb-console-input {
+  display: flex; border-top: 1px solid var(--border); background: var(--bg-header);
+}
+#cdb-console-input span { padding: 4px 8px; color: var(--accent); font-weight: bold; }
+#cdb-console-input input {
+  flex: 1; background: var(--bg-input); border: none; color: var(--text);
+  padding: 4px 8px; font-family: inherit; font-size: 12px; outline: none;
+}
+
+/* Breakpoints list */
+.bp-list-item {
+  display: flex; align-items: center; padding: 3px 8px; gap: 8px;
+  cursor: pointer; font-size: 12px; border-bottom: 1px solid var(--border);
+}
+.bp-list-item:hover { background: var(--bg-hover); }
+.bp-list-item .bp-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.bp-list-item .bp-dot.enabled { background: var(--bp-red); }
+.bp-list-item .bp-dot.disabled { background: var(--bp-disabled); }
+.bp-list-item .bp-info { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-list-item .bp-toggle, .bp-list-item .bp-delete {
+  cursor: pointer; color: var(--text-dim); font-size: 14px;
+}
+.bp-list-item .bp-toggle:hover { color: var(--accent); }
+.bp-list-item .bp-delete:hover { color: var(--red); }
+
+/* Add breakpoint form */
+.bp-add-bar {
+  display: flex; gap: 4px; padding: 4px; background: var(--bg-header);
+  border-bottom: 1px solid var(--border);
+}
+.bp-add-bar select, .bp-add-bar input, .bp-add-bar button {
+  background: var(--bg-input); border: 1px solid var(--border); color: var(--text);
+  padding: 2px 6px; font-family: inherit; font-size: 12px; outline: none;
+}
+.bp-add-bar input { flex: 1; }
+.bp-add-bar button { cursor: pointer; }
+.bp-add-bar button:hover { background: var(--accent); }
+
+/* Memory viewer */
+#memory-viewer { font-size: 12px; }
+#memory-bar {
+  display: flex; gap: 4px; padding: 4px; background: var(--bg-header);
+  border-bottom: 1px solid var(--border);
+}
+#memory-bar input, #memory-bar select, #memory-bar button {
+  background: var(--bg-input); border: 1px solid var(--border); color: var(--text);
+  padding: 2px 6px; font-family: inherit; font-size: 12px; outline: none;
+}
+#memory-bar input { flex: 1; }
+#memory-bar button { cursor: pointer; }
+#memory-bar button:hover { background: var(--accent); }
+#memory-content { padding: 4px 8px; white-space: pre-wrap; word-break: break-all; overflow-y: auto; }
+
+/* MCP Log */
+#mcplog-content { padding: 4px 8px; font-size: 12px; overflow-y: auto; user-select: text; cursor: text; }
+.mcplog-entry { padding: 1px 0; }
+.mcplog-entry .ts { color: var(--text-dim); }
+.mcplog-entry .lvl-WARNING { color: var(--yellow); }
+.mcplog-entry .lvl-ERROR { color: var(--red); }
+
+/* Watch / Locals */
+.watch-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.watch-table th { text-align: left; padding: 2px 8px; background: var(--bg-header); color: var(--text-dim); font-weight: 600; border-bottom: 1px solid var(--border); }
+.watch-table td { padding: 2px 8px; border-bottom: 1px solid var(--border); }
+.watch-table tr:hover { background: var(--bg-hover); }
+.watch-table .expr-cell { color: var(--blue); }
+.watch-table .val-cell { color: var(--orange); }
+.watch-add-row input {
+  background: var(--bg-input); border: 1px solid var(--border); color: var(--text);
+  padding: 2px 6px; font-family: inherit; font-size: 12px; width: 100%; outline: none;
+}
+.watch-actions { display: flex; gap: 4px; }
+.watch-actions span { cursor: pointer; color: var(--text-dim); font-size: 14px; }
+.watch-actions span:hover { color: var(--red); }
+
+/* Thread list */
+.thread-item {
+  display: flex; align-items: center; padding: 3px 8px; gap: 6px;
+  cursor: pointer; font-size: 12px; border-bottom: 1px solid var(--border);
+}
+.thread-item:hover { background: var(--bg-hover); }
+.thread-item.current { background: var(--bg-active); color: #fff; }
+.thread-item .thread-marker { width: 8px; color: var(--yellow); font-weight: bold; }
+
+/* Status bar */
+#status-bar {
+  display: flex; align-items: center; padding: 0 12px; gap: 16px;
+  background: var(--accent); color: #fff; font-size: 12px;
+  flex-shrink: 0; height: 22px;
+}
+#status-bar.disconnected { background: #68217a; }
+#status-bar .status-item { white-space: nowrap; }
+
+/* Process list */
+.proc-item {
+  display: flex; align-items: center; padding: 4px 12px; gap: 12px;
+  cursor: pointer; font-size: 12px; border-bottom: 1px solid var(--border);
+}
+.proc-item:hover { background: var(--bg-hover); }
+.proc-item.selected { background: var(--bg-active); color: #fff; }
+.proc-item .proc-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proc-item .proc-pid { width: 70px; color: var(--text-dim); text-align: right; }
+.proc-item .proc-mem { width: 100px; color: var(--text-dim); text-align: right; }
+
+    .open-file-btn {
+      padding: 2px 8px;
+      margin: 2px 4px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 3px;
+      cursor: pointer;
+      font-size: 11px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .open-file-btn:hover { background: var(--accent-hover); }
+
+
+
+    #right-col {
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+    #source-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .source-and-tree {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .source-and-tree #source-area { flex: 1; }
+    /* File Tree */
+    #filetree-panel {
+      display: flex;
+      flex-direction: column;
+      width: 280px;
+      min-width: 120px;
+      background: var(--bg-panel);
+      border-left: 1px solid var(--border);
+      overflow: hidden;
+      transition: width 0.15s;
+    }
+    #filetree-panel.collapsed { width: 0; min-width: 0; border-left: none; }
+    #filetree-resizer { flex-shrink: 0; }
+    #filetree-panel.collapsed + #filetree-toggle { /* toggle stays visible */ }
+    .source-and-tree #filetree-resizer { display: block; }
+    .source-and-tree #filetree-panel.collapsed ~ #filetree-resizer,
+    .source-and-tree:has(#filetree-panel.collapsed) #filetree-resizer { display: none; }
+    #filetree-header {
+      display: flex;
+      align-items: center;
+      padding: 4px 8px;
+      background: var(--bg-header);
+      border-bottom: 1px solid var(--border);
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    #filetree-header .title { font-weight: 600; font-size: 12px; flex-shrink: 0; }
+    #filetree-toggle {
+      cursor: pointer;
+      padding: 2px 6px;
+      background: var(--bg-header);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      color: var(--text);
+      font-size: 11px;
+      position: absolute;
+      right: 4px;
+      top: 4px;
+      z-index: 5;
+    }
+    #filetree-toggle:hover { background: var(--accent); color: #fff; }
+    #filetree-dir-input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 3px 6px;
+      background: var(--bg-input);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      font-size: 11px;
+      font-family: var(--font-mono);
+    }
+    #filetree-filter-input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 3px 6px;
+      background: var(--bg-input);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      font-size: 11px;
+      margin-top: 4px;
+    }
+    #filetree-body {
+      flex: 1;
+      overflow-y: auto;
+      font-size: 12px;
+    }
+    .ft-item {
+      display: flex;
+      align-items: center;
+      padding: 2px 4px;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ft-item:hover { background: var(--hover); }
+    .ft-icon { width: 16px; text-align: center; flex-shrink: 0; margin-right: 2px; font-size: 11px; }
+    .ft-name { overflow: hidden; text-overflow: ellipsis; }
+    .ft-dir > .ft-name { color: var(--accent); }
+    .ft-children { display: none; }
+    .ft-children.expanded { display: block; }
+    .ft-no-project { padding: 12px; color: var(--text-dim); text-align: center; font-size: 12px; }
+    .ft-search-result { gap: 4px; }
+    .ft-search-result .ft-path { color: var(--text-dim); font-size: 10px; margin-left: 4px; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
+
+    /* ===== AI Chat ===== */
+    #viewer-aichat {
+      flex-direction: column; height: 100%; min-height: 0; overflow: hidden;
+    }
+    #ai-chat-header {
+      display: flex; align-items: center; padding: 4px 8px;
+      background: var(--bg-header); border-bottom: 1px solid var(--border);
+      gap: 6px; flex-shrink: 0;
+    }
+    #ai-chat-header .ai-status { font-size: 11px; color: var(--text-dim); flex: 1; }
+    #ai-chat-header button {
+      background: var(--bg-input); border: 1px solid var(--border); color: var(--text);
+      padding: 2px 8px; cursor: pointer; border-radius: 3px; font-size: 11px;
+    }
+    #ai-chat-header button:hover { background: var(--bg-hover); color: var(--text-bright); }
+    #ai-messages {
+      flex: 1; min-height: 0; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .ai-msg {
+      max-width: 85%; padding: 8px 12px; border-radius: 8px; font-size: 12px;
+      line-height: 1.5; word-wrap: break-word; white-space: pre-wrap; flex-shrink: 0;
+    }
+    .ai-msg.user {
+      align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 2px;
+    }
+    .ai-msg.assistant {
+      align-self: flex-start; background: var(--bg-input); color: var(--text); border-bottom-left-radius: 2px;
+      position: relative;
+    }
+    .ai-msg-content {
+      white-space: pre-wrap; word-wrap: break-word;
+    }
+    .ai-msg-model {
+      font-size: 10px; color: var(--text-dim); text-align: right; margin-top: 4px; opacity: 0.7;
+    }
+    .ai-msg.error {
+      align-self: flex-start; background: rgba(244,71,71,0.15); border: 1px solid var(--red); color: var(--red);
+    }
+    .ai-msg.status {
+      align-self: center; color: var(--text-dim); font-size: 11px; font-style: italic;
+      padding: 2px 8px; background: none;
+    }
+    /* Tool use card */
+    .ai-tool-card {
+      align-self: flex-start; background: var(--bg-panel); border: 1px solid var(--border);
+      border-radius: 6px; max-width: 90%; font-size: 12px; overflow: hidden; flex-shrink: 0;
+    }
+    .ai-tool-header {
+      display: flex; align-items: center; padding: 6px 10px; gap: 6px;
+      background: var(--bg-header); cursor: pointer; user-select: none;
+    }
+    .ai-tool-header .tool-icon { font-size: 14px; }
+    .ai-tool-header .tool-name { font-weight: 600; color: var(--yellow); }
+    .ai-tool-header .tool-desc { font-size: 11px; color: var(--text-dim); margin-left: 4px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ai-tool-header .tool-toggle { margin-left: auto; color: var(--text-dim); font-size: 10px; }
+    .ai-tool-body {
+      padding: 6px 10px; max-height: 200px; overflow-y: auto;
+      background: var(--bg); font-family: monospace; font-size: 11px; color: var(--text-dim);
+      display: none;
+    }
+    .ai-tool-body.expanded { display: block; }
+    /* Permission approval bar */
+    .ai-perm-bar {
+      display: flex; align-items: center; padding: 6px 10px; gap: 6px;
+      border-top: 1px solid var(--border); background: var(--bg-header);
+    }
+    .ai-perm-bar .perm-label { flex: 1; font-size: 11px; color: var(--text-dim); }
+    .ai-perm-bar button {
+      padding: 3px 10px; border-radius: 3px; font-size: 11px; cursor: pointer; border: none;
+    }
+    .ai-perm-bar .btn-allow { background: var(--green); color: #fff; }
+    .ai-perm-bar .btn-allow:hover { filter: brightness(1.2); }
+    .ai-perm-bar .btn-allow-session { background: var(--accent); color: #fff; }
+    .ai-perm-bar .btn-allow-session:hover { filter: brightness(1.2); }
+    .ai-perm-bar .btn-deny { background: var(--red); color: #fff; }
+    .ai-perm-bar .btn-deny:hover { filter: brightness(1.2); }
+    .ai-perm-resolved {
+      padding: 4px 10px; font-size: 11px; border-top: 1px solid var(--border); flex-shrink: 0;
+    }
+    .ai-perm-resolved.allowed { color: var(--green); }
+    .ai-perm-resolved.denied { color: var(--red); }
+    /* AskUserQuestion card */
+    .ai-question-card {
+      align-self: flex-start; max-width: 85%; width: fit-content;
+      background: var(--bg-panel); border: 1px solid var(--border); border-radius: 6px;
+      margin: 6px 0; overflow: hidden; flex-shrink: 0;
+    }
+    .ai-question-card .question-text {
+      padding: 10px 12px; font-size: 12px; color: var(--text-bright); line-height: 1.5;
+    }
+    .ai-question-card .question-options {
+      padding: 4px 12px 10px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .ai-question-card .question-opt-btn {
+      display: block; width: 100%; text-align: left; padding: 8px 12px;
+      background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px;
+      color: var(--text); font-size: 12px; cursor: pointer; transition: border-color 0.15s;
+    }
+    .ai-question-card .question-opt-btn:hover {
+      border-color: var(--accent); background: rgba(0,120,255,0.08);
+    }
+    .ai-question-card .question-opt-btn.selected {
+      border-color: var(--accent); background: rgba(0,120,255,0.15); color: var(--text-bright);
+    }
+    .ai-question-card .question-opt-btn .opt-label { font-weight: 600; }
+    .ai-question-card .question-opt-btn .opt-desc {
+      display: block; font-size: 11px; color: var(--text-dim); margin-top: 2px;
+    }
+    .ai-question-card .question-submit-bar {
+      padding: 6px 12px 10px; display: flex; gap: 8px; justify-content: flex-end;
+    }
+    .ai-question-card .question-submit-bar button {
+      padding: 4px 14px; border-radius: 3px; font-size: 11px; cursor: pointer; border: none;
+    }
+    .ai-question-card .question-resolved {
+      padding: 6px 12px; font-size: 11px; color: var(--accent); border-top: 1px solid var(--border);
+    }
+    /* Input bar */
+    #ai-input-bar {
+      display: flex; padding: 6px 8px; gap: 6px;
+      background: var(--bg-header); border-top: 1px solid var(--border); flex-shrink: 0;
+    }
+    #ai-input {
+      flex: 1; background: var(--bg-input); border: 1px solid var(--border);
+      color: var(--text); padding: 6px 10px; font-family: inherit; font-size: 12px;
+      outline: none; border-radius: 4px; resize: none; min-height: 34px; max-height: 120px;
+    }
+    #ai-input:focus { border-color: var(--accent); }
+    #ai-send-btn {
+      background: var(--accent); border: none; color: #fff; padding: 6px 16px;
+      cursor: pointer; border-radius: 4px; font-size: 12px; align-self: flex-end;
+    }
+    #ai-send-btn:hover { background: var(--accent-hover); }
+    #ai-send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    #ai-stop-btn {
+      background: var(--red); border: none; color: #fff; padding: 6px 12px;
+      cursor: pointer; border-radius: 4px; font-size: 12px; align-self: flex-end;
+      display: none;
+    }
+    #ai-stop-btn:hover { filter: brightness(1.2); }
+    /* Settings dialog */
+    #ai-settings-overlay {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+      z-index: 200; align-items: center; justify-content: center;
+    }
+    #ai-settings-dialog {
+      background: var(--bg-panel); border: 1px solid var(--border); border-radius: 6px;
+      width: 450px; box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+    }
+    #ai-settings-dialog .dialog-header {
+      display: flex; align-items: center; padding: 8px 12px;
+      background: var(--bg-header); border-bottom: 1px solid var(--border);
+      border-radius: 6px 6px 0 0;
+    }
+    #ai-settings-dialog .dialog-header span { flex: 1; font-size: 13px; font-weight: 600; color: var(--text-bright); }
+    #ai-settings-dialog .dialog-body { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+    #ai-settings-dialog label { font-size: 11px; color: var(--text-dim); display: block; margin-bottom: 3px; }
+    #ai-settings-dialog input, #ai-settings-dialog select {
+      width: 100%; background: var(--bg-input); border: 1px solid var(--border);
+      color: var(--text); padding: 4px 8px; font-family: inherit; font-size: 12px; outline: none;
+    }
+    #ai-settings-dialog .dialog-footer {
+      display: flex; justify-content: flex-end; gap: 8px; padding: 8px 12px;
+      border-top: 1px solid var(--border);
+    }
+    #ai-settings-dialog .dialog-footer button {
+      padding: 4px 16px; cursor: pointer; border-radius: 3px; font-size: 12px; border: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+
+<div id="main">
+  <!-- Left Column -->
+  <div id="left-col">
+    <!-- Watcher Panel -->
+    <div id="watcher-panel" class="panel" style="flex:0.8">
+      <div class="panel-header" onclick="togglePanel('watcher-panel')">
+        <span class="title">Watch</span>
+        <div class="collapse-btn">&#9660;</div>
+      </div>
+      <div class="panel-body">
+        <table class="watch-table">
+          <thead><tr><th>Expression</th><th>Value</th><th></th></tr></thead>
+          <tbody id="watch-tbody"></tbody>
+          <tfoot><tr><td colspan="3" class="watch-add-row"><input id="watch-add-input" placeholder="Add expression..." onkeydown="if(event.key==='Enter')addWatch()"></td></tr></tfoot>
+        </table>
+      </div>
+    </div>
+
+    <div class="resizer-h" data-resize="left-1"></div>
+
+    <!-- Threads Panel -->
+    <div id="threads-panel" class="panel" style="flex:0.5">
+      <div class="panel-header" onclick="togglePanel('threads-panel')">
+        <span class="title">Threads</span>
+        <div class="collapse-btn">&#9660;</div>
+      </div>
+      <div class="panel-body">
+        <div style="padding:2px 4px;border-bottom:1px solid var(--border)">
+          <input id="thread-filter-input" type="text" placeholder="Filter threads..." style="width:100%;box-sizing:border-box;padding:3px 6px;background:var(--bg-input);color:var(--text);border:1px solid var(--border);border-radius:3px;font-size:12px;" oninput="filterThreadsDebounced()" onclick="event.stopPropagation()">
+        </div>
+        <div id="threads-list"></div>
+      </div>
+    </div>
+
+    <div class="resizer-h" data-resize="left-2"></div>
+
+    <!-- Callstack Panel -->
+    <div id="callstack-panel" class="panel" style="flex:1">
+      <div class="panel-header" onclick="togglePanel('callstack-panel')">
+        <span class="title">Call Stack</span>
+        <span id="callstack-thread-info" style="font-size:11px;color:var(--text-dim);margin-left:8px"></span>
+        <div class="collapse-btn">&#9660;</div>
+      </div>
+      <div class="panel-body">
+        <div id="callstack-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="resizer-v" id="main-resizer"></div>
+
+  <!-- Right Column -->
+  <div id="right-col">
+    <!-- Source Area -->
+    <div class="source-and-tree">
+    <div id="source-area">
+      <div class="tab-bar" id="source-tabs"><button class="open-file-btn" onclick="showOpenFileDialog()" title="Open File (Ctrl+O)">&#128194; Open</button></div>
+      <div id="source-search-bar">
+        <input id="source-search-input" placeholder="Search... (Ctrl+F)" onkeydown="handleSearchKey(event)">
+        <span class="search-info" id="search-info"></span>
+        <button onclick="searchPrev()">&#9650;</button>
+        <button onclick="searchNext()">&#9660;</button>
+        <button onclick="closeSearch()">&#10005;</button>
+      </div>
+      <div id="source-content">
+        <div style="padding:20px;color:var(--text-dim);text-align:center">No file open. Double-click a callstack frame or breakpoint to view source.</div>
+      </div>
+    </div>
+
+    <!-- File Tree Resizer -->
+    <div class="resizer-v" id="filetree-resizer"></div>
+
+    <!-- File Tree Panel -->
+    <div id="filetree-panel" class="collapsed">
+      <div id="filetree-header">
+        <span class="title">Files</span>
+      </div>
+      <div style="padding:4px 8px;border-bottom:1px solid var(--border);flex-shrink:0">
+        <input id="filetree-dir-input" type="text" placeholder="Project directory..." onkeydown="if(event.key==='Enter')loadFileTreeRoot()">
+        <input id="filetree-filter-input" type="text" placeholder="Filter files..." oninput="filterFileTreeDebounced()">
+      </div>
+      <div id="filetree-body">
+        <div class="ft-no-project">No project detected</div>
+      </div>
+    </div>
+
+    <!-- File Tree Toggle -->
+    <button id="filetree-toggle" onclick="toggleFileTree()" title="Toggle File Tree">&#128194;</button>
+    </div><!-- /source-and-tree -->
+
+    <!-- Control Bar -->
+    <div id="control-bar">
+      <button id="btn-attach" onclick="showAttachDialog()" title="Attach to Process">&#128268; Attach</button>
+      <button id="btn-launch" onclick="showLaunchDialog()" title="Launch Program">&#128640; Launch</button>
+      <button id="btn-detach" onclick="doDetach()" title="Detach from Process" style="display:none">&#128275; Detach</button>
+      <button id="btn-stop" onclick="doStop()" title="Stop and Kill Process" style="display:none">&#9209; Stop</button>
+      <div class="separator"></div>
+      <button id="btn-continue" onclick="doControl('continue')" title="Continue (F5)" disabled>&#9654; Continue</button>
+      <button id="btn-pause" onclick="doControl('break')" title="Pause (Ctrl+C)" disabled>&#10074;&#10074; Pause</button>
+      <div class="separator"></div>
+      <button id="btn-stepover" onclick="doControl('stepover')" title="Step Over (F10)" disabled>&#10145; Step Over</button>
+      <button id="btn-stepinto" onclick="doControl('stepinto')" title="Step Into (F11)" disabled>&#11015; Step In</button>
+      <button id="btn-stepout" onclick="doControl('stepout')" title="Step Out (Shift+F11)" disabled>&#11014; Step Out</button>
+    </div>
+
+    <div class="resizer-h" data-resize="right-split"></div>
+
+    <!-- Viewer Area -->
+    <div id="viewer-area">
+      <div class="tab-bar" id="viewer-tabs">
+        <div class="tab active" data-viewer="aichat" onclick="switchViewerTab('aichat',this)">AI Chat</div>
+        <div class="tab" data-viewer="cdb" onclick="switchViewerTab('cdb',this)">CDB</div>
+        <div class="tab" data-viewer="breakers" onclick="switchViewerTab('breakers',this)">Breakpoints</div>
+        <div class="tab" data-viewer="memory" onclick="switchViewerTab('memory',this)">Memory</div>
+        <div class="tab" data-viewer="mcplog" onclick="switchViewerTab('mcplog',this)">MCP Log</div>
+      </div>
+
+      <!-- Breakpoints -->
+      <div id="viewer-breakers" class="panel-body" style="display:none;flex-direction:column">
+        <div class="bp-add-bar">
+          <select id="bp-type-select"><option value="code">Code (bp)</option><option value="data">Data (ba)</option></select>
+          <input id="bp-expr-input" placeholder="e.g. MyModule!MyFunc or address">
+          <select id="bp-access" style="display:none"><option value="w">Write</option><option value="r">Read</option><option value="e">Execute</option><option value="rw">Read/Write</option></select>
+          <input id="bp-size" style="display:none;width:50px" placeholder="Size" value="4">
+          <button onclick="addBreakpoint()">Add</button>
+        </div>
+        <div id="bp-list" style="overflow-y:auto;flex:1"></div>
+      </div>
+
+      <!-- CDB Console -->
+      <div id="viewer-cdb" class="panel-body" style="display:none;flex-direction:column">
+        <div id="cdb-console">
+          <div id="cdb-console-filter" style="display:flex;padding:4px;background:var(--bg-header);border-bottom:1px solid var(--border)">
+            <input id="cdb-filter-input" placeholder="Filter CDB output..." oninput="filterCdbOutput()" style="flex:1;background:var(--bg-input);border:1px solid var(--border);color:var(--text);padding:2px 8px;font-family:inherit;font-size:12px;outline:none">
+          </div>
+          <div id="cdb-console-output"></div>
+          <div id="cdb-console-input">
+            <span>&gt;</span>
+            <input id="cdb-input" placeholder="Enter CDB command... (Ctrl+C = Pause)" onkeydown="handleCdbInput(event)">
+          </div>
+        </div>
+      </div>
+
+      <!-- Memory -->
+      <div id="viewer-memory" class="panel-body" style="display:none;flex-direction:column">
+        <div id="memory-bar">
+          <input id="mem-addr" placeholder="Address (e.g. 0x7ff...)">
+          <select id="mem-fmt"><option value="db">Bytes (db)</option><option value="dd">DWORDs (dd)</option><option value="dq">QWORDs (dq)</option><option value="dc">Chars (dc)</option></select>
+          <input id="mem-len" placeholder="Length" value="128" style="width:60px">
+          <button onclick="readMemory()">Read</button>
+        </div>
+        <div id="memory-content" style="flex:1;overflow-y:auto"></div>
+      </div>
+
+      <!-- MCP Log -->
+      <div id="viewer-mcplog" class="panel-body" style="display:none">
+        <div id="mcplog-content"></div>
+      </div>
+
+      <!-- AI Chat -->
+      <div id="viewer-aichat" class="panel-body" style="display:flex;flex-direction:column">
+        <div id="ai-chat-header">
+          <span class="ai-status" id="ai-status-text">Waiting for workspace...</span>
+          <button onclick="showAiSettings()" title="Settings">&#9881;</button>
+          <button onclick="resetAiChat()" title="Reset conversation">&#128260;</button>
+        </div>
+        <div id="ai-messages"></div>
+        <div id="ai-input-bar">
+          <textarea id="ai-input" rows="1" placeholder="Attach to a process to enable AI Chat" disabled onkeydown="handleAiInputKey(event)" oninput="autoResizeAiInput(this)"></textarea>
+          <button id="ai-send-btn" onclick="sendAiMessage()" disabled>Send</button>
+          <button id="ai-stop-btn" onclick="cancelAiMessage()">Stop</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Attach Dialog -->
+<div id="attach-overlay" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:100;align-items:center;justify-content:center">
+  <div id="attach-dialog" style="background:var(--bg-panel);border:1px solid var(--border);border-radius:6px;width:600px;max-height:70vh;display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,0.5)">
+    <div style="display:flex;align-items:center;padding:8px 12px;background:var(--bg-header);border-bottom:1px solid var(--border);border-radius:6px 6px 0 0">
+      <span style="flex:1;font-size:13px;font-weight:600;color:var(--text-bright)">Attach to Process</span>
+      <span id="attach-close-btn" onclick="hideAttachDialog()" style="cursor:pointer;color:var(--text-dim);font-size:18px;line-height:1">&times;</span>
+    </div>
+    <!-- Process picker content -->
+    <div id="attach-picker">
+      <div style="padding:8px 12px;border-bottom:1px solid var(--border)">
+        <input id="process-filter" placeholder="Filter by name or PID..." oninput="filterProcesses()" style="width:100%;background:var(--bg-input);border:1px solid var(--border);color:var(--text);padding:4px 8px;font-family:inherit;font-size:12px;outline:none">
+      </div>
+      <div id="process-list" style="flex:1;overflow-y:auto;max-height:50vh"></div>
+      <div style="padding:8px 12px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px">
+        <button onclick="hideAttachDialog()" style="background:var(--bg-input);border:1px solid var(--border);color:var(--text);padding:4px 16px;cursor:pointer;border-radius:3px;font-size:12px">Cancel</button>
+        <button id="attach-btn" onclick="doAttach()" disabled style="background:var(--accent);border:1px solid var(--accent);color:#fff;padding:4px 16px;cursor:pointer;border-radius:3px;font-size:12px">Attach</button>
+      </div>
+    </div>
+    <!-- Attaching spinner -->
+    <div id="attach-waiting" style="display:none;padding:40px 20px;text-align:center">
+      <div style="font-size:24px;margin-bottom:12px;animation:spin 1s linear infinite;display:inline-block">&#9881;</div>
+      <div style="font-size:14px;color:var(--text-bright)" id="attach-wait-msg">Attaching to PID ...</div>
+      <div style="font-size:12px;color:var(--text-dim);margin-top:8px">Loading symbols, please wait...</div>
+    </div>
+  </div>
+</div>
+
+<!-- Launch Dialog -->
+<div id="launch-overlay" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:100;align-items:center;justify-content:center">
+  <div style="background:var(--bg-panel);border:1px solid var(--border);border-radius:6px;width:500px;display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,0.5)">
+    <div style="display:flex;align-items:center;padding:8px 12px;background:var(--bg-header);border-bottom:1px solid var(--border);border-radius:6px 6px 0 0">
+      <span style="flex:1;font-size:13px;font-weight:600;color:var(--text-bright)">Launch Program</span>
+      <span id="launch-close-btn" onclick="hideLaunchDialog()" style="cursor:pointer;color:var(--text-dim);font-size:18px;line-height:1">&times;</span>
+    </div>
+    <div id="launch-form" style="padding:16px 12px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;flex-direction:column;gap:4px">
+        <label style="font-size:12px;color:var(--text-dim)">Exe Path <span style="color:var(--red)">*</span></label>
+        <input id="launch-exe" placeholder="e.g. C:\path\to\program.exe" style="background:var(--bg-input);border:1px solid var(--border);color:var(--text);padding:6px 8px;font-family:inherit;font-size:12px;outline:none;border-radius:3px">
+      </div>
+      <div style="display:flex;flex-direction:column;gap:4px">
+        <label style="font-size:12px;color:var(--text-dim)">Arguments (optional)</label>
+        <input id="launch-args" placeholder="e.g. -flag1 -flag2 value" style="background:var(--bg-input);border:1px solid var(--border);color:var(--text);padding:6px 8px;font-family:inherit;font-size:12px;outline:none;border-radius:3px">
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+        <button onclick="hideLaunchDialog()" style="background:var(--bg-input);border:1px solid var(--border);color:var(--text);padding:4px 16px;cursor:pointer;border-radius:3px;font-size:12px">Cancel</button>
+        <button id="launch-btn" onclick="doLaunch()" style="background:var(--accent);border:1px solid var(--accent);color:#fff;padding:4px 16px;cursor:pointer;border-radius:3px;font-size:12px">Launch</button>
+      </div>
+    </div>
+    <div id="launch-waiting" style="display:none;padding:40px 20px;text-align:center">
+      <div style="font-size:24px;margin-bottom:12px;animation:spin 1s linear infinite;display:inline-block">&#9881;</div>
+      <div style="font-size:14px;color:var(--text-bright)">Launching program...</div>
+      <div style="font-size:12px;color:var(--text-dim);margin-top:8px">Starting CDB, please wait...</div>
+    </div>
+  </div>
+</div>
+
+<style>@keyframes spin { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }
+    .open-file-btn {
+      padding: 2px 8px;
+      margin: 2px 4px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 3px;
+      cursor: pointer;
+      font-size: 11px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .open-file-btn:hover { background: var(--accent-hover); }
+
+
+
+    #right-col {
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+    #source-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .source-and-tree {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .source-and-tree #source-area { flex: 1; }
+    /* File Tree */
+    #filetree-panel {
+      display: flex;
+      flex-direction: column;
+      width: 280px;
+      min-width: 120px;
+      background: var(--bg-panel);
+      border-left: 1px solid var(--border);
+      overflow: hidden;
+      transition: width 0.15s;
+    }
+    #filetree-panel.collapsed { width: 0; min-width: 0; border-left: none; }
+    #filetree-header {
+      display: flex;
+      align-items: center;
+      padding: 4px 8px;
+      background: var(--bg-header);
+      border-bottom: 1px solid var(--border);
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    #filetree-header .title { font-weight: 600; font-size: 12px; flex-shrink: 0; }
+    #filetree-toggle {
+      cursor: pointer;
+      padding: 2px 6px;
+      background: var(--bg-header);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      color: var(--text);
+      font-size: 11px;
+      position: absolute;
+      right: 4px;
+      top: 4px;
+      z-index: 5;
+    }
+    #filetree-toggle:hover { background: var(--accent); color: #fff; }
+    #filetree-dir-input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 3px 6px;
+      background: var(--bg-input);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      font-size: 11px;
+      font-family: var(--font-mono);
+    }
+    #filetree-filter-input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 3px 6px;
+      background: var(--bg-input);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      font-size: 11px;
+      margin-top: 4px;
+    }
+    #filetree-body {
+      flex: 1;
+      overflow-y: auto;
+      font-size: 12px;
+    }
+    .ft-item {
+      display: flex;
+      align-items: center;
+      padding: 2px 4px;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ft-item:hover { background: var(--hover); }
+    .ft-icon { width: 16px; text-align: center; flex-shrink: 0; margin-right: 2px; font-size: 11px; }
+    .ft-name { overflow: hidden; text-overflow: ellipsis; }
+    .ft-dir > .ft-name { color: var(--accent); }
+    .ft-children { display: none; }
+    .ft-children.expanded { display: block; }
+    .ft-no-project { padding: 12px; color: var(--text-dim); text-align: center; font-size: 12px; }
+  </style>
+
+<!-- Status Bar -->
+<div id="status-bar" class="disconnected">
+  <span class="status-item" id="sb-status">Disconnected</span>
+  <span class="status-item" id="sb-thread">-</span>
+  <span class="status-item" id="sb-port">-</span>
+</div>
+
+<script>
+// ===== State =====
+const API = '';
+let ws = null;
+let wsReconnectTimer = null;
+const sourceFiles = {};
+let activeSourceTab = null;
+let cdbHistory = [];
+let cdbHistoryIdx = -1;
+
+// ===== WebSocket =====
+function connectWS() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(`${proto}//${location.host}/ws`);
+  ws.onopen = () => {
+    document.getElementById('sb-port').textContent = `Port: ${location.port||80}`;
+    refreshAll();
+  };
+  ws.onmessage = (evt) => {
+    const msg = JSON.parse(evt.data);
+    handleWsEvent(msg.event, msg.data);
+  };
+  ws.onclose = () => {
+    ws = null;
+    if (!wsReconnectTimer) wsReconnectTimer = setTimeout(() => { wsReconnectTimer=null; connectWS(); }, 3000);
+  };
+}
+
+function handleWsEvent(event, data) {
+  if (event === 'output_append') {
+    if (data.text) {
+      appendCdbOutput(data.text.endsWith('\n') ? data.text : data.text + '\n');
+    }
+  } else if (event === 'state_changed') {
+    refreshAll();
+  } else if (event === 'mcplog_append') {
+    appendMcpLogEntry(data);
+  } else if (event === 'breakpoints_updated') {
+    loadBreakpoints();
+  } else if (event === 'callstack_updated') {
+    loadCallstack();
+  } else if (event === 'threads_updated') {
+    loadThreads();
+  }
+  // AI Chat events
+  else if (event === 'ai_chunk') {
+    onAiChatChunk(data.id, data.text, data.model);
+  } else if (event === 'ai_thinking') {
+    onAiChatThinking(data.id);
+  } else if (event === 'ai_done') {
+    onAiChatDone(data.id, data.text, data.session_id, data);
+  } else if (event === 'ai_error') {
+    onAiChatError(data.id, data.error);
+  } else if (event === 'ai_permission_request') {
+    onAiPermissionRequest(data.id, data.request_id, data.tool_name, data.input);
+  } else if (event === 'ai_permission_cancel') {
+    onAiPermissionCancel(data.id, data.request_id);
+  } else if (event === 'ai_tool_use') {
+    onAiToolUse(data.id, data.tool_name, data.input, data.tool_use_id);
+  } else if (event === 'ai_tool_result') {
+    onAiToolResult(data.id, data.results);
+  } else if (event === 'ai_status') {
+    onAiChatStatus(data.id, data);
+  }
+}
+
+// ===== API Helpers =====
+async function api(path, opts) {
+  try {
+    const res = await fetch(API + path, opts);
+    return await res.json();
+  } catch(e) { return {error: e.message}; }
+}
+
+async function refreshAll() {
+  const status = await api('/api/status');
+  updateStatusBar(status);
+  loadMcpLog();
+  const isBroken = status.connected && status.status === 'broken';
+  if (isBroken) {
+    loadCallstack();
+    loadThreads();
+    loadBreakpoints();
+    loadWatches();
+    // loadLocals();
+  }
+}
+
+function updateStatusBar(status) {
+  const bar = document.getElementById('status-bar');
+  const sbStatus = document.getElementById('sb-status');
+  const btnAttach = document.getElementById('btn-attach');
+  const btnLaunch = document.getElementById('btn-launch');
+  const btnDetach = document.getElementById('btn-detach');
+  const btnStop = document.getElementById('btn-stop');
+  const isBroken = status.connected && status.status === 'broken';
+  const isRunning = status.connected && status.status === 'running';
+  if (status.connected) {
+    bar.classList.remove('disconnected');
+    sbStatus.textContent = isBroken ? 'Broken' : 'Running';
+    btnAttach.style.display = 'none';
+    btnLaunch.style.display = 'none';
+    if (status.was_attached) {
+      btnDetach.style.display = '';
+      btnStop.style.display = 'none';
+    } else {
+      btnDetach.style.display = 'none';
+      btnStop.style.display = '';
+    }
+  } else {
+    bar.classList.add('disconnected');
+    sbStatus.textContent = 'Disconnected';
+    btnAttach.style.display = '';
+    btnLaunch.style.display = '';
+    btnDetach.style.display = 'none';
+    btnStop.style.display = 'none';
+  }
+  document.getElementById('btn-continue').disabled = !isBroken;
+  document.getElementById('btn-pause').disabled = !isRunning;
+  document.getElementById('btn-stepover').disabled = !isBroken;
+  document.getElementById('btn-stepinto').disabled = !isBroken;
+  document.getElementById('btn-stepout').disabled = !isBroken;
+}
+
+// ===== Callstack =====
+let selectedFrameNum = 0;
+
+async function loadCallstack() {
+  const data = await api('/api/callstack');
+  const list = document.getElementById('callstack-list');
+  // Update thread info in header from cached threads
+  const threadInfo = document.getElementById('callstack-thread-info');
+  const curThread = cachedThreads.find(t => t.current);
+  threadInfo.textContent = curThread ? `Thread #${curThread.num} (TID: ${curThread.tid})` : '';
+  if (!data.frames || data.frames.length === 0) {
+    list.innerHTML = '<div style="padding:8px;color:var(--text-dim)">No callstack</div>';
+    return;
+  }
+  selectedFrameNum = 0;
+  list.innerHTML = data.frames.map((f,i) => {
+    const hasSource = f.file && f.line > 0;
+    const srcInfo = hasSource ? `<span style="color:var(--text-dim);margin-left:6px;font-size:11px">${escHtml(f.file.split(/[/\\]/).pop())}:${f.line}</span>` : '';
+    const fileArg = JSON.stringify(f.file || '').replace(/"/g, '&quot;');
+    return `<div class="thread-item${f.num === 0 ? ' current' : ''}" data-frame="${f.num}"
+         onclick="selectFrame(${f.num}, ${fileArg}, ${f.line || 0})"
+         title="${escHtml(f.function)}${hasSource ? '\\n' + escHtml(f.file) + ':' + f.line : ''}"
+         style="cursor:pointer">
+      <span style="color:var(--text-dim);width:24px;text-align:right;flex-shrink:0">#${f.num}</span>
+      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(f.function)}</span>
+      ${srcInfo}
+    </div>`;
+  }).join('');
+
+  const topFrame = data.frames[0];
+  if (topFrame && topFrame.file && topFrame.line > 0) {
+    openSourceFile(topFrame.file, topFrame.line);
+  }
+}
+
+async function selectFrame(num, file, line) {
+  selectedFrameNum = num;
+  document.querySelectorAll('#callstack-list .thread-item[data-frame]').forEach(el => {
+    el.classList.toggle('current', parseInt(el.dataset.frame) === num);
+  });
+  await api('/api/execute', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({command: `.frame ${num}`})});
+  loadWatches();
+  if (file && line > 0) {
+    openSourceFile(file, line);
+  }
+}
+
+// ===== Threads =====
+let cachedThreads = [];
+let threadFilterTimer = null;
+
+async function loadThreads() {
+  const data = await api('/api/threads');
+  const list = document.getElementById('threads-list');
+  if (!data.threads || data.threads.length === 0) {
+    cachedThreads = [];
+    list.innerHTML = '<div style="padding:8px;color:var(--text-dim)">No threads</div>';
+    return;
+  }
+  cachedThreads = data.threads;
+  document.getElementById('sb-thread').textContent = `Thread: ${data.threads.find(t=>t.current)?.num ?? '-'}`;
+  renderThreads(cachedThreads);
+}
+
+function renderThreads(threads) {
+  const filter = (document.getElementById('thread-filter-input')?.value || '').toLowerCase();
+  const filtered = filter ? threads.filter(t => {
+    return String(t.num).includes(filter) || String(t.tid).toLowerCase().includes(filter) || (t.state||'').toLowerCase().includes(filter);
+  }) : threads;
+  const list = document.getElementById('threads-list');
+  if (filtered.length === 0) {
+    list.innerHTML = '<div style="padding:8px;color:var(--text-dim)">No matching threads</div>';
+    return;
+  }
+  list.innerHTML = filtered.map(t => `
+    <div class="thread-item ${t.current?'current':''}" onclick="switchThread(${t.num})">
+      <span class="thread-marker">${t.current?'>':' '}</span>
+      <span>#${t.num}</span>
+      <span style="color:var(--text-dim)">${t.tid}</span>
+      <span style="flex:1;overflow:hidden;text-overflow:ellipsis">${escHtml(t.state)}</span>
+    </div>
+  `).join('');
+}
+
+function filterThreadsDebounced() {
+  clearTimeout(threadFilterTimer);
+  threadFilterTimer = setTimeout(() => renderThreads(cachedThreads), 300);
+}
+
+async function switchThread(num) {
+  await api('/api/threads/switch', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({thread:num})});
+  loadThreads();
+  loadCallstack();
+  loadWatches();
+}
+
+// ===== Breakpoints =====
+let currentBreakpoints = [];
+const bpSourceMap = new Map();
+
+async function loadBreakpoints() {
+  const data = await api('/api/breakpoints');
+  currentBreakpoints = data.breakpoints || [];
+  const list = document.getElementById('bp-list');
+  if (currentBreakpoints.length === 0) {
+    list.innerHTML = '<div style="padding:8px;color:var(--text-dim)">No breakpoints</div>';
+  } else {
+    list.innerHTML = currentBreakpoints.map(bp => `
+      <div class="bp-list-item" ondblclick="openSourceFromFrame('${escAttr(bp.file)}', ${bp.line})">
+        <div class="bp-dot ${bp.enabled?'enabled':'disabled'}"></div>
+        <div class="bp-info">
+          <span>${escHtml(bp.expression)}</span>
+          ${bp.file ? `<span style="color:var(--text-dim)"> @ ${escHtml(bp.file.split(/[\\/]/).pop())}:${bp.line}</span>` : ''}
+        </div>
+        <span class="bp-toggle" onclick="event.stopPropagation();toggleBp(${bp.id},${bp.enabled})" title="${bp.enabled?'Disable':'Enable'}">${bp.enabled?'&#9724;':'&#9723;'}</span>
+        <span class="bp-delete" onclick="event.stopPropagation();deleteBp(${bp.id})" title="Delete">&times;</span>
+      </div>
+    `).join('');
+  }
+  updateSourceBreakpointMarkers();
+}
+
+function updateSourceBreakpointMarkers() {
+  document.querySelectorAll('.bp-marker').forEach(m => {
+    m.className = 'bp-marker';
+  });
+  if (!activeSourceTab) return;
+  for (const bp of currentBreakpoints) {
+    let matchLine = 0;
+    if (bp.file && bp.line > 0 && bpFileMatch(bp.file, activeSourceTab)) {
+      matchLine = bp.line;
+    }
+    if (!matchLine) {
+      const m = (bp.expression || '').match(/`([^`]+)`:(\d+)/);
+      if (m && bpFileMatch(m[1], activeSourceTab)) {
+        matchLine = parseInt(m[2]);
+      }
+    }
+    if (!matchLine && bpSourceMap.has(bp.id)) {
+      const src = bpSourceMap.get(bp.id);
+      if (bpFileMatch(src.file, activeSourceTab)) {
+        matchLine = src.line;
+      }
+    }
+    if (matchLine > 0) {
+      const marker = document.getElementById('bp-' + matchLine);
+      if (marker) {
+        marker.classList.add(bp.enabled ? 'active' : 'disabled');
+      }
+    }
+  }
+}
+
+async function toggleBp(id, currentlyEnabled) {
+  const endpoint = currentlyEnabled ? `/api/breakpoints/${id}/disable` : `/api/breakpoints/${id}/enable`;
+  await api(endpoint, {method:'PUT'});
+  loadBreakpoints();
+}
+
+async function deleteBp(id) {
+  await api(`/api/breakpoints/${id}`, {method:'DELETE'});
+  loadBreakpoints();
+}
+
+async function addBreakpoint() {
+  const type = document.getElementById('bp-type-select').value;
+  const expr = document.getElementById('bp-expr-input').value.trim();
+  if (!expr) return;
+  const body = {type, expression: expr};
+  if (type === 'data') {
+    body.access = document.getElementById('bp-access').value;
+    body.size = document.getElementById('bp-size').value;
+  }
+  await api('/api/breakpoints', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  document.getElementById('bp-expr-input').value = '';
+  loadBreakpoints();
+}
+
+document.getElementById('bp-type-select').addEventListener('change', function() {
+  const isData = this.value === 'data';
+  document.getElementById('bp-access').style.display = isData ? '' : 'none';
+  document.getElementById('bp-size').style.display = isData ? '' : 'none';
+});
+
+// ===== Watches =====
+async function loadWatches() {
+  const data = await api('/api/watches');
+  const tbody = document.getElementById('watch-tbody');
+  if (!data.watches || data.watches.length === 0) {
+    tbody.innerHTML = '';
+    return;
+  }
+  tbody.innerHTML = data.watches.map(w => `
+    <tr>
+      <td class="expr-cell">${escHtml(w.expr)}</td>
+      <td class="val-cell">${escHtml(w.value||'')}</td>
+      <td class="watch-actions"><span onclick="removeWatch(${w.id})">&times;</span></td>
+    </tr>
+  `).join('');
+}
+
+async function addWatch() {
+  const input = document.getElementById('watch-add-input');
+  const expr = input.value.trim();
+  if (!expr) return;
+  await api('/api/watches', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({expr})});
+  input.value = '';
+  loadWatches();
+}
+
+async function removeWatch(id) {
+  await api(`/api/watches/${id}`, {method:'DELETE'});
+  loadWatches();
+}
+
+// ===== Locals =====
+async function loadLocals() {
+  const data = await api('/api/locals');
+  const tbody = document.getElementById('locals-tbody');
+  if (!data.locals || data.locals.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="2" style="color:var(--text-dim);padding:8px">No locals</td></tr>';
+    return;
+  }
+  tbody.innerHTML = data.locals.map(v => `
+    <tr><td class="expr-cell">${escHtml(v.name)}</td><td class="val-cell">${escHtml(v.value)}</td></tr>
+  `).join('');
+}
+
+// (Locals is now a separate panel, no tab switching needed)
+
+// ===== Source Viewer =====
+async function openSourceFromFrame(file, line) {
+  if (!file) return;
+  await openSourceFile(file, line);
+}
+
+async function openSourceFile(filePath, highlightLine) {
+  if (!filePath) return;
+  if (sourceFiles[filePath]) {
+    activateSourceTab(filePath, highlightLine);
+    return;
+  }
+  const data = await api(`/api/source?file=${encodeURIComponent(filePath)}`);
+  if (data.error) { alert('Cannot open file: ' + data.error); return; }
+  sourceFiles[filePath] = data.content;
+  addSourceTab(filePath);
+  activateSourceTab(filePath, highlightLine);
+}
+
+function addSourceTab(filePath) {
+  const tabs = document.getElementById('source-tabs');
+  const tab = document.createElement('div');
+  tab.className = 'tab';
+  tab.dataset.file = filePath;
+  const name = filePath.split(/[\\/]/).pop();
+  tab.innerHTML = `<span onclick="activateSourceTab('${escAttr(filePath)}')">${escHtml(name)}</span>
+    <span class="close-tab" onclick="event.stopPropagation();closeSourceTab('${escAttr(filePath)}')">&times;</span>`;
+  tab.onclick = () => activateSourceTab(filePath);
+  tabs.appendChild(tab);
+}
+
+function activateSourceTab(filePath, highlightLine) {
+  activeSourceTab = filePath;
+  document.querySelectorAll('#source-tabs .tab').forEach(t => {
+    t.classList.toggle('active', t.dataset.file === filePath);
+  });
+  renderSource(filePath, highlightLine || 0);
+  updateSourceBreakpointMarkers();
+}
+
+function closeSourceTab(filePath) {
+  delete sourceFiles[filePath];
+  const tab = document.querySelector(`#source-tabs .tab[data-file="${CSS.escape(filePath)}"]`);
+  if (tab) tab.remove();
+  if (activeSourceTab === filePath) {
+    const remaining = Object.keys(sourceFiles);
+    if (remaining.length > 0) activateSourceTab(remaining[remaining.length-1]);
+    else {
+      activeSourceTab = null;
+      document.getElementById('source-content').innerHTML = '<div style="padding:20px;color:var(--text-dim);text-align:center">No file open.</div>';
+    }
+  }
+}
+
+const UE_MACROS = /\b(UPROPERTY|UFUNCTION|UCLASS|USTRUCT|UENUM|UMETA|GENERATED_BODY|GENERATED_UCLASS_BODY|GENERATED_USTRUCT_BODY|UE_LOG|UE_LOGFMT|DECLARE_DYNAMIC_MULTICAST_DELEGATE[_A-Z]*|DECLARE_DELEGATE[_A-Z]*|DECLARE_EVENT[_A-Z]*|DECLARE_LOG_CATEGORY_EXTERN|DEFINE_LOG_CATEGORY|IMPLEMENT_MODULE|TEXT|TEXTVIEW|TCHAR|FORCEINLINE|FORCENOINLINE|PURE_VIRTUAL|check|checkf|checkSlow|ensure|ensureMsgf|ensureAlways|verify|verifyf|unimplemented)\b/g;
+const UE_TYPES = /\b([AFUST][A-Z][a-zA-Z0-9]+)\b/g;
+
+function postProcessUEHighlight(html) {
+  html = html.replace(UE_MACROS, '<span class="hljs-ue-macro">$1</span>');
+  html = html.replace(/(?<!<[^>]*)(?<!\bclass=")\b([AFUST][A-Z][a-zA-Z0-9]{2,})\b(?![^<]*>)/g, (match) => {
+    if (match.startsWith('F') || match.startsWith('U') || match.startsWith('A') || match.startsWith('T') || match.startsWith('S')) {
+      if (/^(F[A-Z]|U[A-Z]|A[A-Z]|T[A-Z]|S[A-Z])/.test(match)) {
+        return `<span class="hljs-ue-type">${match}</span>`;
+      }
+    }
+    return match;
+  });
+  return html;
+}
+
+function getFileLanguage(filePath) {
+  const ext = filePath.split('.').pop().toLowerCase();
+  const langMap = {cpp:'cpp',cc:'cpp',cxx:'cpp',c:'c',h:'cpp',hpp:'cpp',hxx:'cpp',inl:'cpp',cs:'csharp',py:'python',js:'javascript',ts:'typescript',json:'json',xml:'xml',yaml:'yaml',yml:'yaml',ini:'ini',cfg:'ini',txt:'plaintext'};
+  return langMap[ext] || 'cpp';
+}
+
+function renderSource(filePath, currentLine) {
+  const content = sourceFiles[filePath];
+  if (!content) return;
+  const lang = getFileLanguage(filePath);
+  let highlighted;
+  try {
+    highlighted = hljs.highlight(content, {language: lang, ignoreIllegals: true});
+  } catch(e) {
+    highlighted = {value: escHtml(content)};
+  }
+  let fullHtml = highlighted.value;
+  if (lang === 'cpp' || lang === 'c') {
+    fullHtml = postProcessUEHighlight(fullHtml);
+  }
+  const hLines = fullHtml.split('\n');
+  const container = document.getElementById('source-content');
+  let html = '<table class="source-table"><tbody>';
+  for (let i = 0; i < hLines.length; i++) {
+    const lineNum = i + 1;
+    const isCurrent = lineNum === currentLine;
+    html += `<tr class="${isCurrent?'line-current':''}" id="src-line-${lineNum}">`;
+    html += `<td class="line-gutter" onclick="toggleBreakpointAtLine('${escAttr(filePath)}',${lineNum})">`;
+    html += `<div class="bp-marker" id="bp-${lineNum}"></div>${lineNum}</td>`;
+    html += `<td class="line-code">${hLines[i] || ' '}</td></tr>`;
+  }
+  html += '</tbody></table>';
+  container.innerHTML = html;
+  if (currentLine > 0) {
+    const row = container.querySelector('.line-current');
+    if (row) row.scrollIntoView({block:'center'});
+  }
+}
+
+function bpFileMatch(pathA, pathB) {
+  if (!pathA || !pathB) return false;
+  const a = pathA.replace(/\\/g, '/').toLowerCase();
+  const b = pathB.replace(/\\/g, '/').toLowerCase();
+  if (a === b) return true;
+  const fnA = a.split('/').pop(), fnB = b.split('/').pop();
+  if (fnA !== fnB) return false;
+  return a.endsWith(b) || b.endsWith(a);
+}
+
+function findBpAtLine(filePath, line) {
+  return currentBreakpoints.find(bp => {
+    if (bp.file && bp.line === line && bpFileMatch(bp.file, filePath)) return true;
+    const m = (bp.expression || '').match(/`([^`]+)`:(\d+)/);
+    if (m && parseInt(m[2]) === line && bpFileMatch(m[1], filePath)) return true;
+    if (bpSourceMap.has(bp.id)) {
+      const src = bpSourceMap.get(bp.id);
+      if (src.line === line && bpFileMatch(src.file, filePath)) return true;
+    }
+    return false;
+  });
+}
+
+async function toggleBreakpointAtLine(filePath, line) {
+  const existing = findBpAtLine(filePath, line);
+  if (existing) {
+    bpSourceMap.delete(existing.id);
+    await api(`/api/breakpoints/${existing.id}`, {method:'DELETE'});
+    await loadBreakpoints();
+  } else {
+    const oldIds = new Set(currentBreakpoints.map(b => b.id));
+    const expr = `\`${filePath}\`:${line}`;
+    const result = await api('/api/breakpoints', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({type:'code', expression:expr})});
+    if (result.error) {
+      appendCdbOutput('[BP Error] ' + result.error + '\n');
+    }
+    await loadBreakpoints();
+    for (const bp of currentBreakpoints) {
+      if (!oldIds.has(bp.id)) {
+        bpSourceMap.set(bp.id, {file: filePath, line: line});
+      }
+    }
+    updateSourceBreakpointMarkers();
+  }
+}
+
+// ===== CDB Console =====
+let cdbOutputFull = '';
+
+async function handleCdbInput(event) {
+  if (event.key === 'c' && event.ctrlKey) {
+    event.preventDefault();
+    appendCdbOutput('> [Ctrl+C - Pause]\n');
+    doControl('break');
+    return;
+  }
+  if (event.key === 'Enter') {
+    const input = document.getElementById('cdb-input');
+    const cmd = input.value;
+    if (!cmd) return;
+    cdbHistory.push(cmd);
+    cdbHistoryIdx = cdbHistory.length;
+    input.value = '';
+    const data = await api('/api/execute', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({command:cmd})});
+    if (data.error) appendCdbOutput('[Error] ' + data.error + '\n');
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    if (cdbHistoryIdx > 0) { cdbHistoryIdx--; document.getElementById('cdb-input').value = cdbHistory[cdbHistoryIdx]; }
+  } else if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    if (cdbHistoryIdx < cdbHistory.length - 1) { cdbHistoryIdx++; document.getElementById('cdb-input').value = cdbHistory[cdbHistoryIdx]; }
+    else { cdbHistoryIdx = cdbHistory.length; document.getElementById('cdb-input').value = ''; }
+  }
+}
+
+function appendCdbOutput(text) {
+  cdbOutputFull += text;
+  applyCdbFilter();
+}
+
+function applyCdbFilter() {
+  const el = document.getElementById('cdb-console-output');
+  const filter = (document.getElementById('cdb-filter-input')?.value || '').toLowerCase();
+  if (!filter) {
+    el.textContent = cdbOutputFull;
+  } else {
+    const lines = cdbOutputFull.split('\n');
+    el.textContent = lines.filter(l => l.toLowerCase().includes(filter)).join('\n');
+  }
+  el.scrollTop = el.scrollHeight;
+}
+
+function filterCdbOutput() {
+  applyCdbFilter();
+}
+
+// ===== Memory =====
+async function readMemory() {
+  const addr = document.getElementById('mem-addr').value.trim();
+  const fmt = document.getElementById('mem-fmt').value;
+  const len = document.getElementById('mem-len').value.trim() || '128';
+  if (!addr) return;
+  const data = await api(`/api/memory?addr=${encodeURIComponent(addr)}&format=${fmt}&len=${len}`);
+  document.getElementById('memory-content').textContent = data.memory || data.error || '';
+}
+
+// ===== MCP Log =====
+let aiMcpLogPollTimer = null;
+let mcpLogLastTotal = 0;
+
+function startAiMcpLogPolling() {
+  stopAiMcpLogPolling();
+  aiMcpLogPollTimer = setInterval(() => {
+    if (!aiBusy) { stopAiMcpLogPolling(); return; }
+    loadMcpLog();
+  }, 1000);
+}
+
+function stopAiMcpLogPolling() {
+  if (aiMcpLogPollTimer) { clearInterval(aiMcpLogPollTimer); aiMcpLogPollTimer = null; }
+}
+
+function isMcpLogSelected() {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed) return false;
+  const el = document.getElementById('mcplog-content');
+  return el && el.contains(sel.anchorNode);
+}
+
+async function loadMcpLog() {
+  if (isMcpLogSelected()) return;
+  const data = await api('/api/mcplog');
+  const el = document.getElementById('mcplog-content');
+  if (!data.logs || data.logs.length === 0) {
+    if (mcpLogLastTotal === 0) return;
+    mcpLogLastTotal = 0;
+    el.innerHTML = '<div style="padding:8px;color:var(--text-dim)">No MCP logs</div>';
+    return;
+  }
+  if (data.total === mcpLogLastTotal) return;
+  mcpLogLastTotal = data.total;
+  el.innerHTML = data.logs.map(formatMcpEntry).join('');
+  el.scrollTop = el.scrollHeight;
+}
+
+function appendMcpLogEntry(entry) {
+  const el = document.getElementById('mcplog-content');
+  el.innerHTML += formatMcpEntry(entry);
+  el.scrollTop = el.scrollHeight;
+}
+
+function formatMcpEntry(entry) {
+  const ts = new Date(entry.timestamp * 1000).toLocaleTimeString();
+  return `<div class="mcplog-entry"><span class="ts">[${ts}]</span> <span class="lvl-${entry.level}">[${entry.level}]</span> ${escHtml(entry.message)}</div>`;
+}
+
+// ===== Execution Control =====
+function setAllControlButtonsDisabled(disabled) {
+  ['btn-continue','btn-pause','btn-stepover','btn-stepinto','btn-stepout'].forEach(id => {
+    document.getElementById(id).disabled = disabled;
+  });
+}
+
+const STEP_ACTIONS = new Set(['stepover', 'stepinto', 'stepout']);
+
+async function doControl(action) {
+  setAllControlButtonsDisabled(true);
+  await api(`/api/control/${action}`, {method:'POST'});
+  if (STEP_ACTIONS.has(action)) {
+    setTimeout(refreshAfterStep, 300);
+  } else {
+    setTimeout(refreshAll, 500);
+  }
+}
+
+async function refreshAfterStep() {
+  const status = await api('/api/status');
+  updateStatusBar(status);
+  if (status.connected && status.status === 'broken') {
+    loadCallstack();
+    loadWatches();
+  }
+}
+
+async function doDetach() {
+  const detachOverlay = document.getElementById('detach-overlay');
+  detachOverlay.style.display = 'flex';
+  try {
+    const res = await fetch(API + '/api/detach', {method:'POST'});
+    const text = await res.text();
+    let data;
+    try { data = JSON.parse(text); } catch(e) { data = {error: 'Invalid response: ' + text.substring(0, 200)}; }
+    detachOverlay.style.display = 'none';
+    if (data.error) {
+      alert('Detach failed: ' + data.error);
+    } else {
+      appendCdbOutput('> [Detached - process continues running]\n');
+      refreshAll();
+    }
+  } catch(e) {
+    detachOverlay.style.display = 'none';
+    alert('Detach failed: ' + e.message);
+  }
+}
+
+// ===== Launch Dialog =====
+async function showLaunchDialog() {
+  const overlay = document.getElementById('launch-overlay');
+  overlay.style.display = 'flex';
+  document.getElementById('launch-form').style.display = '';
+  document.getElementById('launch-waiting').style.display = 'none';
+  document.getElementById('launch-close-btn').style.display = '';
+  // Load saved config
+  try {
+    const cfg = await api('/api/launch/config');
+    document.getElementById('launch-exe').value = cfg.launch_exe || '';
+    document.getElementById('launch-args').value = cfg.launch_args || '';
+  } catch(e) { /* ignore */ }
+  document.getElementById('launch-exe').focus();
+}
+
+function hideLaunchDialog() {
+  document.getElementById('launch-overlay').style.display = 'none';
+}
+
+async function doLaunch() {
+  const exePath = document.getElementById('launch-exe').value.trim();
+  const args = document.getElementById('launch-args').value.trim();
+  if (!exePath) {
+    alert('Exe Path is required');
+    return;
+  }
+  document.getElementById('launch-form').style.display = 'none';
+  document.getElementById('launch-waiting').style.display = '';
+  document.getElementById('launch-close-btn').style.display = 'none';
+  const data = await api('/api/launch', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({exe_path:exePath, args:args})});
+  document.getElementById('launch-form').style.display = '';
+  document.getElementById('launch-waiting').style.display = 'none';
+  document.getElementById('launch-close-btn').style.display = '';
+  if (data.error) {
+    alert('Launch failed: ' + data.error);
+  } else {
+    hideLaunchDialog();
+    appendCdbOutput(`> [Launched: ${exePath}]\n`);
+    if (data.output) appendCdbOutput(data.output.endsWith('\n') ? data.output : data.output + '\n');
+    refreshAll();
+    detectProjectRoot(exePath);
+  }
+}
+
+async function doStop() {
+  const detachOverlay = document.getElementById('detach-overlay');
+  detachOverlay.style.display = 'flex';
+  try {
+    const res = await fetch(API + '/api/stop', {method:'POST'});
+    const text = await res.text();
+    let data;
+    try { data = JSON.parse(text); } catch(e) { data = {error: 'Invalid response: ' + text.substring(0, 200)}; }
+    detachOverlay.style.display = 'none';
+    if (data.error) {
+      alert('Stop failed: ' + data.error);
+    } else {
+      appendCdbOutput('> [Stopped]\n');
+      refreshAll();
+    }
+  } catch(e) {
+    detachOverlay.style.display = 'none';
+    alert('Stop failed: ' + e.message);
+  }
+}
+
+// ===== Tab Switching =====
+function switchViewerTab(tab, el) {
+  document.querySelectorAll('#viewer-tabs .tab').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+  ['cdb','breakers','memory','mcplog','aichat'].forEach(id => {
+    document.getElementById(`viewer-${id}`).style.display = id===tab ? 'flex' : 'none';
+  });
+}
+
+// ===== Panel Collapse =====
+function togglePanel(id) {
+  const panel = document.getElementById(id);
+  panel.classList.toggle('collapsed');
+  const btn = panel.querySelector('.collapse-btn');
+  btn.innerHTML = panel.classList.contains('collapsed') ? '&#9654;' : '&#9660;';
+}
+
+// ===== Resizers =====
+(function initResizers() {
+  const mainResizer = document.getElementById('main-resizer');
+  const leftCol = document.getElementById('left-col');
+  const rightCol = document.getElementById('right-col');
+
+  let resizing = null;
+
+  mainResizer.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    resizing = {type:'main', startX: e.clientX, startWidth: leftCol.offsetWidth};
+    mainResizer.classList.add('active');
+  });
+
+  document.querySelectorAll('.resizer-h').forEach(r => {
+    r.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const target = r.dataset.resize;
+      if (target === 'right-split') {
+        const srcTree = document.querySelector('.source-and-tree');
+        const viewer = document.getElementById('viewer-area');
+        if (!srcTree || !viewer) return;
+        resizing = {type:'h', target, startY: e.clientY, prev: srcTree, next: viewer, prevH: srcTree.offsetHeight, nextH: viewer.offsetHeight};
+      } else {
+        const prev = r.previousElementSibling;
+        const next = r.nextElementSibling;
+        if (!prev || !next) return;
+        resizing = {type:'h', target, startY: e.clientY, prev, next, prevH: prev.offsetHeight, nextH: next.offsetHeight};
+      }
+      r.classList.add('active');
+    });
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!resizing) return;
+    if (resizing.type === 'main') {
+      const dx = e.clientX - resizing.startX;
+      const newWidth = Math.max(120, resizing.startWidth + dx);
+      leftCol.style.width = newWidth + 'px';
+      leftCol.style.flex = 'none';
+    } else if (resizing.type === 'h') {
+      const dy = e.clientY - resizing.startY;
+      const newPrev = Math.max(26, resizing.prevH + dy);
+      const newNext = Math.max(26, resizing.nextH - dy);
+      resizing.prev.style.flex = 'none';
+      resizing.prev.style.height = newPrev + 'px';
+      resizing.next.style.flex = 'none';
+      resizing.next.style.height = newNext + 'px';
+    } else if (resizing.type === 'filetree') {
+      const dx = resizing.startX - e.clientX;
+      const newWidth = Math.max(120, Math.min(800, resizing.startWidth + dx));
+      ftPanel.style.width = newWidth + 'px';
+      ftPanel.style.transition = 'none';
+    }
+  });
+
+  // File tree resizer
+  const ftResizer = document.getElementById('filetree-resizer');
+  const ftPanel = document.getElementById('filetree-panel');
+
+  ftResizer.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    resizing = {type:'filetree', startX: e.clientX, startWidth: ftPanel.offsetWidth};
+    ftResizer.classList.add('active');
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (resizing) {
+      if (resizing.type === 'filetree') ftPanel.style.transition = '';
+      document.querySelectorAll('.resizer-v, .resizer-h').forEach(r => r.classList.remove('active'));
+      resizing = null;
+    }
+  });
+})();
+
+// ===== Source Search =====
+let searchMatches = [];
+let searchCurrentIdx = -1;
+
+function openSearch() {
+  const bar = document.getElementById('source-search-bar');
+  bar.style.display = 'flex';
+  const input = document.getElementById('source-search-input');
+  input.focus();
+  const sel = window.getSelection().toString();
+  if (sel) { input.value = sel; doSearch(); }
+}
+
+function closeSearch() {
+  document.getElementById('source-search-bar').style.display = 'none';
+  document.querySelectorAll('.search-highlight, .search-highlight-current').forEach(el => {
+    el.outerHTML = el.textContent;
+  });
+  searchMatches = [];
+  searchCurrentIdx = -1;
+  document.getElementById('search-info').textContent = '';
+}
+
+function doSearch() {
+  const query = document.getElementById('source-search-input').value;
+  if (!query) { closeSearch(); document.getElementById('source-search-bar').style.display = 'flex'; return; }
+  document.querySelectorAll('.search-highlight, .search-highlight-current').forEach(el => {
+    el.outerHTML = el.textContent;
+  });
+  searchMatches = [];
+  searchCurrentIdx = -1;
+  const codeEls = document.querySelectorAll('.line-code');
+  const lowerQ = query.toLowerCase();
+  codeEls.forEach(td => {
+    const walker = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    while (walker.nextNode()) textNodes.push(walker.currentNode);
+    for (const node of textNodes) {
+      const text = node.textContent;
+      const lowerText = text.toLowerCase();
+      let idx = 0;
+      const parts = [];
+      let lastEnd = 0;
+      while ((idx = lowerText.indexOf(lowerQ, idx)) !== -1) {
+        if (idx > lastEnd) parts.push(document.createTextNode(text.substring(lastEnd, idx)));
+        const span = document.createElement('span');
+        span.className = 'search-highlight';
+        span.textContent = text.substring(idx, idx + query.length);
+        parts.push(span);
+        searchMatches.push(span);
+        lastEnd = idx + query.length;
+        idx = lastEnd;
+      }
+      if (parts.length > 0) {
+        if (lastEnd < text.length) parts.push(document.createTextNode(text.substring(lastEnd)));
+        const frag = document.createDocumentFragment();
+        parts.forEach(p => frag.appendChild(p));
+        node.parentNode.replaceChild(frag, node);
+      }
+    }
+  });
+  if (searchMatches.length > 0) {
+    searchCurrentIdx = 0;
+    highlightCurrentMatch();
+  }
+  updateSearchInfo();
+}
+
+function highlightCurrentMatch() {
+  searchMatches.forEach((m, i) => {
+    m.className = i === searchCurrentIdx ? 'search-highlight-current' : 'search-highlight';
+  });
+  if (searchCurrentIdx >= 0 && searchCurrentIdx < searchMatches.length) {
+    searchMatches[searchCurrentIdx].scrollIntoView({block:'center'});
+  }
+}
+
+function searchNext() {
+  if (searchMatches.length === 0) return;
+  searchCurrentIdx = (searchCurrentIdx + 1) % searchMatches.length;
+  highlightCurrentMatch();
+  updateSearchInfo();
+}
+
+function searchPrev() {
+  if (searchMatches.length === 0) return;
+  searchCurrentIdx = (searchCurrentIdx - 1 + searchMatches.length) % searchMatches.length;
+  highlightCurrentMatch();
+  updateSearchInfo();
+}
+
+function updateSearchInfo() {
+  const info = document.getElementById('search-info');
+  if (searchMatches.length === 0) {
+    info.textContent = document.getElementById('source-search-input').value ? 'No results' : '';
+  } else {
+    info.textContent = `${searchCurrentIdx + 1} / ${searchMatches.length}`;
+  }
+}
+
+function handleSearchKey(e) {
+  if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); searchPrev(); }
+  else if (e.key === 'Enter') { e.preventDefault(); if (searchMatches.length === 0) doSearch(); else searchNext(); }
+  else if (e.key === 'Escape') { closeSearch(); }
+  else { clearTimeout(searchDebounce); searchDebounce = setTimeout(doSearch, 300); }
+}
+let searchDebounce = null;
+
+
+
+// ===== File Tree =====
+let fileTreeRoot = '';
+let fileTreeFilterTimer = null;
+
+function toggleFileTree() {
+  const panel = document.getElementById('filetree-panel');
+  panel.style.width = '';
+  panel.style.transition = '';
+  panel.classList.toggle('collapsed');
+}
+
+async function detectProjectRoot(exePath) {
+  try {
+    let url = '/api/project_root';
+    if (exePath) url += '?exe=' + encodeURIComponent(exePath);
+    const data = await api(url);
+    if (data.root) {
+      fileTreeRoot = data.root;
+      document.getElementById('filetree-dir-input').value = data.root;
+      document.getElementById('filetree-panel').classList.remove('collapsed');
+      await loadFileTreeDir(data.root, document.getElementById('filetree-body'));
+      // Auto-set AI Chat workspace
+      try {
+        await api('/api/ai/config', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({workspace: data.root})
+        });
+        enableAiInput();
+      } catch (e2) { console.warn('Failed to set AI workspace:', e2); }
+    }
+  } catch (e) { /* ignore */ }
+}
+
+async function loadFileTreeRoot() {
+  const input = document.getElementById('filetree-dir-input');
+  const dir = input.value.trim();
+  if (!dir) return;
+  fileTreeRoot = dir;
+  await loadFileTreeDir(dir, document.getElementById('filetree-body'));
+  fetch('/api/index_rebuild?dir=' + encodeURIComponent(dir), {method:'POST'}).catch(()=>{});
+}
+
+async function loadFileTreeDir(dir, container, depth) {
+  depth = depth || 0;
+  container.innerHTML = '<div style="padding:8px;color:var(--text-dim)">Loading...</div>';
+  const data = await api(`/api/filetree?dir=${encodeURIComponent(dir)}`);
+  if (data.error) {
+    container.innerHTML = `<div class="ft-no-project">${escHtml(data.error)}</div>`;
+    return;
+  }
+  if (!data.entries || data.entries.length === 0) {
+    container.innerHTML = '<div class="ft-no-project">Empty directory</div>';
+    return;
+  }
+  container.innerHTML = '';
+  const indent = depth * 16;
+  for (const entry of data.entries) {
+    const item = document.createElement('div');
+    item.style.paddingLeft = indent + 'px';
+    item.dataset.ftname = entry.name.toLowerCase();
+    if (entry.type === 'dir') {
+      item.className = 'ft-item ft-dir';
+      item.innerHTML = `<span class="ft-icon">&#9654;</span><span class="ft-name">${escHtml(entry.name)}</span>`;
+      const children = document.createElement('div');
+      children.className = 'ft-children';
+      children.dataset.path = entry.path;
+      children.dataset.loaded = 'false';
+      item.onclick = (e) => {
+        e.stopPropagation();
+        const expanded = children.classList.toggle('expanded');
+        item.querySelector('.ft-icon').innerHTML = expanded ? '&#9660;' : '&#9654;';
+        if (expanded && children.dataset.loaded === 'false') {
+          children.dataset.loaded = 'true';
+          loadFileTreeDir(entry.path, children, depth + 1);
+        }
+      };
+      container.appendChild(item);
+      container.appendChild(children);
+    } else {
+      item.className = 'ft-item ft-file';
+      item.innerHTML = `<span class="ft-icon">&#128196;</span><span class="ft-name">${escHtml(entry.name)}</span>`;
+      item.title = entry.path;
+      item.onclick = () => openSourceFile(entry.path);
+      container.appendChild(item);
+    }
+  }
+  applyFileTreeFilter();
+}
+
+let _searchAbort = null;
+
+async function applyFileTreeFilter() {
+  const filter = (document.getElementById('filetree-filter-input')?.value || '').trim();
+  const body = document.getElementById('filetree-body');
+  let searchResults = document.getElementById('filetree-search-results');
+
+  if (_searchAbort) {
+    _searchAbort.abort();
+    _searchAbort = null;
+  }
+
+  if (!filter || filter.length < 2) {
+    body.style.display = '';
+    if (searchResults) searchResults.style.display = 'none';
+    return;
+  }
+
+  if (!searchResults) {
+    const div = document.createElement('div');
+    div.id = 'filetree-search-results';
+    div.style.cssText = 'flex:1;overflow-y:auto;font-size:12px';
+    body.parentNode.appendChild(div);
+    searchResults = div;
+  }
+
+  body.style.display = 'none';
+  searchResults.style.display = '';
+  searchResults.innerHTML = '<div style="padding:8px;color:var(--text-dim)">Searching...</div>';
+
+  if (!fileTreeRoot) {
+    searchResults.innerHTML = '<div class="ft-no-project">No project directory set</div>';
+    return;
+  }
+
+  const ac = new AbortController();
+  _searchAbort = ac;
+
+  try {
+    const res = await fetch(API + `/api/search_files?dir=${encodeURIComponent(fileTreeRoot)}&query=${encodeURIComponent(filter)}`, {signal: ac.signal});
+    const data = await res.json();
+
+    if (ac.signal.aborted) return;
+
+    if (data.indexing) {
+      searchResults.innerHTML = '<div style="padding:8px;color:var(--text-dim)">Building file index... please wait</div>';
+      setTimeout(applyFileTreeFilter, 1000);
+      return;
+    }
+
+    if (data.error) {
+      searchResults.innerHTML = `<div class="ft-no-project">${escHtml(data.error)}</div>`;
+      return;
+    }
+
+    const files = data.files || [];
+    if (files.length === 0) {
+      searchResults.innerHTML = '<div class="ft-no-project">No matching files</div>';
+      return;
+    }
+
+    const info = data.indexed ? `<div style="padding:2px 8px;color:var(--text-dim);font-size:10px">${files.length} results (indexed: ${data.total} files)</div>` : '';
+    searchResults.innerHTML = info + files.map(f =>
+      `<div class="ft-item ft-file ft-search-result" title="${escHtml(f.path)}" onclick="openSourceFile('${escAttr(f.path)}')">` +
+      `<span class="ft-icon">&#128196;</span>` +
+      `<span class="ft-name">${escHtml(f.name)}</span>` +
+      `<span class="ft-path">${escHtml(f.relDir)}</span>` +
+      `</div>`
+    ).join('');
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    searchResults.innerHTML = `<div class="ft-no-project">Search error: ${escHtml(e.message)}</div>`;
+  }
+}
+
+function filterFileTreeDebounced() {
+  clearTimeout(fileTreeFilterTimer);
+  fileTreeFilterTimer = setTimeout(applyFileTreeFilter, 300);
+}
+
+
+
+
+// ===== Open File Dialog =====
+async function showOpenFileDialog() {
+  try {
+    const data = await api('/api/open_file_dialog');
+    if (data.path) {
+      openSourceFile(data.path);
+    }
+  } catch (e) {
+    alert('Failed to open file dialog: ' + e.message);
+  }
+}
+
+// ===== Keyboard Shortcuts =====
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (document.getElementById('source-search-bar').style.display === 'flex') { closeSearch(); return; }
+    hideAttachDialog(); return;
+  }
+  if (e.key === 'o' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault(); showOpenFileDialog(); return;
+  }
+  if (e.key === 'f' && (e.ctrlKey || e.metaKey)) {
+    if (activeSourceTab) { e.preventDefault(); openSearch(); return; }
+  }
+  if (e.key === 'F5') { e.preventDefault(); doControl('continue'); }
+  else if (e.key === 'F10') { e.preventDefault(); doControl('stepover'); }
+  else if (e.key === 'F11' && !e.shiftKey) { e.preventDefault(); doControl('stepinto'); }
+  else if (e.key === 'F11' && e.shiftKey) { e.preventDefault(); doControl('stepout'); }
+});
+
+// ===== Attach Dialog =====
+let allProcesses = [];
+let selectedPid = null;
+
+async function showAttachDialog() {
+  const overlay = document.getElementById('attach-overlay');
+  overlay.style.display = 'flex';
+  document.getElementById('process-filter').value = '';
+  document.getElementById('process-filter').focus();
+  selectedPid = null;
+  document.getElementById('attach-btn').disabled = true;
+  await loadProcesses();
+}
+
+function hideAttachDialog() {
+  document.getElementById('attach-overlay').style.display = 'none';
+}
+
+async function loadProcesses() {
+  const filter = document.getElementById('process-filter').value;
+  const data = await api(`/api/processes?filter=${encodeURIComponent(filter)}`);
+  allProcesses = data.processes || [];
+  renderProcessList(allProcesses);
+}
+
+function renderProcessList(procs) {
+  const list = document.getElementById('process-list');
+  if (procs.length === 0) {
+    list.innerHTML = '<div style="padding:16px;color:var(--text-dim);text-align:center">No processes found</div>';
+    return;
+  }
+  list.innerHTML = '<div class="proc-item" style="font-weight:600;cursor:default;background:var(--bg-header)"><span class="proc-name">Name</span><span class="proc-pid">PID</span><span class="proc-mem">Memory</span></div>'
+    + procs.map(p => `
+    <div class="proc-item ${p.pid===selectedPid?'selected':''}" onclick="selectProcess(${p.pid})" ondblclick="selectProcess(${p.pid});doAttach()">
+      <span class="proc-name">${escHtml(p.name)}</span>
+      <span class="proc-pid">${p.pid}</span>
+      <span class="proc-mem">${escHtml(p.memory)}</span>
+    </div>
+  `).join('');
+}
+
+function selectProcess(pid) {
+  selectedPid = pid;
+  document.getElementById('attach-btn').disabled = false;
+  document.querySelectorAll('#process-list .proc-item').forEach(el => {
+    el.classList.toggle('selected', el.onclick && el.textContent.includes(String(pid)));
+  });
+  renderProcessList(allProcesses);
+}
+
+let processFilterTimer = null;
+function filterProcesses() {
+  clearTimeout(processFilterTimer);
+  processFilterTimer = setTimeout(loadProcesses, 300);
+}
+
+async function doAttach() {
+  if (!selectedPid) return;
+  document.getElementById('attach-picker').style.display = 'none';
+  document.getElementById('attach-waiting').style.display = '';
+  document.getElementById('attach-wait-msg').textContent = `Attaching to PID ${selectedPid} ...`;
+  document.getElementById('attach-close-btn').style.display = 'none';
+  const data = await api('/api/attach', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pid:selectedPid})});
+  document.getElementById('attach-picker').style.display = '';
+  document.getElementById('attach-waiting').style.display = 'none';
+  document.getElementById('attach-close-btn').style.display = '';
+  if (data.error) {
+    alert('Attach failed: ' + data.error);
+  } else {
+    hideAttachDialog();
+    appendCdbOutput(`> [Attached to PID ${selectedPid}]\n`);
+    refreshAll();
+    detectProjectRoot();
+  }
+}
+
+// ===== Helpers =====
+function escHtml(s) { if(!s) return ''; const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+function escAttr(s) { return s ? s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;') : ''; }
+
+// ===== AI Chat =====
+let aiBusy = false;
+let aiUserCancelled = false;
+let aiCurrentMsgId = null;
+let aiCurrentAssistantEl = null;
+let aiCurrentText = '';
+const aiAutoAllowTools = new Set();
+let aiWorkspaceReady = false;
+// AskUserQuestion: map from toolUseId -> { requestId, answered }
+const aiPendingQuestions = new Map();
+
+function isAskUserQuestionTool(name) {
+  return name === 'AskUserQuestion' || name === 'ask_user_question';
+}
+
+function enableAiInput() {
+  aiWorkspaceReady = true;
+  const input = document.getElementById('ai-input');
+  input.disabled = false;
+  input.placeholder = 'Ask AI anything... (Enter to send, Shift+Enter for newline)';
+  document.getElementById('ai-send-btn').disabled = aiBusy;
+  document.getElementById('ai-status-text').textContent = 'Ready';
+}
+
+function disableAiInput() {
+  aiWorkspaceReady = false;
+  const input = document.getElementById('ai-input');
+  input.disabled = true;
+  input.placeholder = 'Attach to a process to enable AI Chat';
+  document.getElementById('ai-send-btn').disabled = true;
+  document.getElementById('ai-status-text').textContent = 'Waiting for workspace...';
+}
+
+function sendAiMessage() {
+  const input = document.getElementById('ai-input');
+  const text = input.value.trim();
+  if (!text || aiBusy || !aiWorkspaceReady) return;
+  input.value = '';
+  autoResizeAiInput(input);
+
+  // Add user bubble
+  const container = document.getElementById('ai-messages');
+  const userEl = document.createElement('div');
+  userEl.className = 'ai-msg user';
+  userEl.textContent = text;
+  container.appendChild(userEl);
+  container.scrollTop = container.scrollHeight;
+
+  aiBusy = true;
+  aiCurrentText = '';
+  aiCurrentAssistantEl = null;
+  updateAiButtons();
+  startAiMcpLogPolling();
+  document.getElementById('ai-status-text').textContent = 'Thinking...';
+
+  api('/api/ai/send', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({text})
+  }).then(data => {
+    if (data.error) {
+      addAiErrorMsg(data.error);
+      aiBusy = false;
+      updateAiButtons();
+      document.getElementById('ai-status-text').textContent = 'Ready';
+    } else {
+      aiCurrentMsgId = data.id;
+    }
+  });
+}
+
+function handleAiInputKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendAiMessage();
+  }
+}
+
+function autoResizeAiInput(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+}
+
+let aiThinkingDots = 0;
+let aiThinkingTimer = null;
+
+function onAiChatThinking(id) {
+  if (!aiThinkingTimer) {
+    aiThinkingDots = 0;
+    aiThinkingTimer = setInterval(() => {
+      aiThinkingDots = (aiThinkingDots + 1) % 4;
+      document.getElementById('ai-status-text').textContent = 'Thinking' + '.'.repeat(aiThinkingDots);
+    }, 500);
+  }
+}
+
+function stopThinkingAnimation() {
+  if (aiThinkingTimer) {
+    clearInterval(aiThinkingTimer);
+    aiThinkingTimer = null;
+  }
+}
+
+function onAiChatChunk(id, text, model) {
+  stopThinkingAnimation();
+  const container = document.getElementById('ai-messages');
+  if (!aiCurrentAssistantEl) {
+    aiCurrentAssistantEl = document.createElement('div');
+    aiCurrentAssistantEl.className = 'ai-msg assistant';
+    aiCurrentAssistantEl.dataset.msgId = id;
+    // Content wrapper for text
+    const contentEl = document.createElement('div');
+    contentEl.className = 'ai-msg-content';
+    aiCurrentAssistantEl.appendChild(contentEl);
+    // Model label — use the model from this message, not cached
+    if (model) {
+      const modelEl = document.createElement('div');
+      modelEl.className = 'ai-msg-model';
+      modelEl.textContent = model;
+      aiCurrentAssistantEl.appendChild(modelEl);
+    }
+    container.appendChild(aiCurrentAssistantEl);
+    aiCurrentText = '';
+  }
+  aiCurrentText += text;
+  const contentEl = aiCurrentAssistantEl.querySelector('.ai-msg-content');
+  if (contentEl) {
+    contentEl.textContent = aiCurrentText;
+  } else {
+    aiCurrentAssistantEl.textContent = aiCurrentText;
+  }
+  container.scrollTop = container.scrollHeight;
+  document.getElementById('ai-status-text').textContent = 'Generating...';
+}
+
+function onAiChatDone(id, text, sessionId, meta) {
+  stopThinkingAnimation();
+  stopAiMcpLogPolling();
+  loadMcpLog();
+
+  // For slash commands that produce no assistant output, show a status bubble
+  if (!aiCurrentAssistantEl && !text) {
+    // Find the last user message to check if it was a slash command
+    const msgs = document.getElementById('ai-messages').querySelectorAll('.ai-msg.user');
+    const lastUserMsg = msgs.length > 0 ? msgs[msgs.length - 1].textContent.trim() : '';
+    if (lastUserMsg.startsWith('/')) {
+      const container = document.getElementById('ai-messages');
+      const statusEl = document.createElement('div');
+      statusEl.className = 'ai-msg status';
+      statusEl.textContent = `✓ ${lastUserMsg} executed`;
+      container.appendChild(statusEl);
+    }
+  }
+
+  // If no text bubble was created but result has text, create one
+  if (!aiCurrentAssistantEl && text) {
+    const container = document.getElementById('ai-messages');
+    aiCurrentAssistantEl = document.createElement('div');
+    aiCurrentAssistantEl.className = 'ai-msg assistant';
+    aiCurrentAssistantEl.dataset.msgId = id;
+    const contentEl = document.createElement('div');
+    contentEl.className = 'ai-msg-content';
+    contentEl.textContent = text;
+    aiCurrentAssistantEl.appendChild(contentEl);
+    container.appendChild(aiCurrentAssistantEl);
+  } else if (aiCurrentAssistantEl) {
+    const contentEl = aiCurrentAssistantEl.querySelector('.ai-msg-content');
+    if (contentEl && !contentEl.textContent.trim() && text) {
+      contentEl.textContent = text;
+    }
+  }
+  // Show cost/usage metadata if available
+  if (meta && aiCurrentAssistantEl) {
+    const parts = [];
+    if (meta.total_cost_usd != null) parts.push('$' + Number(meta.total_cost_usd).toFixed(4));
+    if (meta.duration_ms != null) parts.push((meta.duration_ms / 1000).toFixed(1) + 's');
+    if (meta.num_turns != null && meta.num_turns > 1) parts.push(meta.num_turns + ' turns');
+    if (parts.length > 0) {
+      const metaEl = document.createElement('div');
+      metaEl.style.cssText = 'font-size:10px;color:var(--text-dim);margin-top:4px;text-align:right;opacity:0.7;';
+      metaEl.textContent = parts.join(' · ');
+      aiCurrentAssistantEl.appendChild(metaEl);
+    }
+  }
+  aiBusy = false;
+  aiCurrentMsgId = null;
+  aiCurrentAssistantEl = null;
+  aiCurrentText = '';
+  updateAiButtons();
+  document.getElementById('ai-status-text').textContent = 'Ready';
+  const container = document.getElementById('ai-messages');
+  container.scrollTop = container.scrollHeight;
+}
+
+function onAiChatError(id, error) {
+  stopThinkingAnimation();
+  stopAiMcpLogPolling();
+  loadMcpLog();
+  if (aiUserCancelled) {
+    // User clicked Stop — keep existing text, just mark as stopped
+    aiUserCancelled = false;
+    if (aiCurrentAssistantEl && aiCurrentText) {
+      const contentEl = aiCurrentAssistantEl.querySelector('.ai-msg-content');
+      if (contentEl) {
+        contentEl.textContent = aiCurrentText + '\n\n⏹ (stopped)';
+      } else {
+        aiCurrentAssistantEl.textContent = aiCurrentText + '\n\n⏹ (stopped)';
+      }
+    }
+  } else {
+    addAiErrorMsg(error);
+  }
+  aiBusy = false;
+  aiCurrentMsgId = null;
+  aiCurrentAssistantEl = null;
+  aiCurrentText = '';
+  updateAiButtons();
+  document.getElementById('ai-status-text').textContent = 'Ready';
+}
+
+function onAiChatStatus(id, status) {
+  const subtype = status.subtype || status.type || '';
+  if (subtype === 'init') {
+    document.getElementById('ai-status-text').textContent = 'Connected';
+  } else if (subtype === 'api_retry') {
+    document.getElementById('ai-status-text').textContent = `Retrying (attempt ${status.attempt || '?'})...`;
+  } else if (subtype === 'model_pending' || subtype === 'model_switched') {
+    // model change notifications — informational only
+  }
+}
+
+function onAiToolUse(id, toolName, input, toolUseId) {
+  // Reset current text bubble so next text creates a new one after the tool card
+  aiCurrentAssistantEl = null;
+  aiCurrentText = '';
+
+  // AskUserQuestion is rendered specially — render interactive UI
+  if (isAskUserQuestionTool(toolName)) {
+    // Render question UI immediately; requestId will be bound when control_request arrives
+    toolUseId = toolUseId || (input && input._toolUseId) || ('ask-' + Date.now());
+    renderAskUserQuestion(id, toolUseId, input, null);
+    document.getElementById('ai-status-text').textContent = 'Waiting for your choice...';
+    return;
+  }
+
+  const container = document.getElementById('ai-messages');
+  const card = document.createElement('div');
+  card.className = 'ai-tool-card';
+  const desc = input && (input.description || input.command || input.file_path || input.pattern || '') ;
+  const inputStr = JSON.stringify(input, null, 2);
+  const descHtml = desc ? `<span class="tool-desc">${escHtml(desc.length > 100 ? desc.substring(0, 100) + '…' : desc)}</span>` : '';
+  card.innerHTML = `
+    <div class="ai-tool-header" onclick="this.nextElementSibling.classList.toggle('expanded');this.querySelector('.tool-toggle').textContent=this.nextElementSibling.classList.contains('expanded')?'▼':'▶'">
+      <span class="tool-icon">&#128295;</span>
+      <span class="tool-name">${escHtml(toolName)}</span>
+      ${descHtml}
+      <span class="tool-toggle">&#9654;</span>
+    </div>
+    <div class="ai-tool-body">${escHtml(inputStr)}</div>
+  `;
+  container.appendChild(card);
+  container.scrollTop = container.scrollHeight;
+}
+
+function onAiToolResult(id, results) {
+  const container = document.getElementById('ai-messages');
+  for (const r of results) {
+    const card = document.createElement('div');
+    card.className = 'ai-tool-card';
+    const isError = r.is_error;
+    const content = typeof r.content === 'string' ? r.content : JSON.stringify(r.content, null, 2);
+    // Truncate long output for display, show full on expand
+    const preview = content.length > 300 ? content.substring(0, 300) + '…' : content;
+    const iconHtml = isError ? '<span class="tool-icon" style="color:var(--red)">&#10060;</span>' : '<span class="tool-icon" style="color:var(--green)">&#9989;</span>';
+    const labelHtml = isError ? '<span style="color:var(--red);font-size:11px;margin-left:4px">error</span>' : '<span style="color:var(--green);font-size:11px;margin-left:4px">result</span>';
+    card.innerHTML = `
+      <div class="ai-tool-header" onclick="this.nextElementSibling.classList.toggle('expanded');this.querySelector('.tool-toggle').textContent=this.nextElementSibling.classList.contains('expanded')?'▼':'▶'">
+        ${iconHtml}
+        <span class="tool-name">Tool Result</span>
+        ${labelHtml}
+        <span class="tool-toggle">&#9654;</span>
+      </div>
+      <div class="ai-tool-body">${escHtml(content)}</div>
+    `;
+    container.appendChild(card);
+  }
+  container.scrollTop = container.scrollHeight;
+  document.getElementById('ai-status-text').textContent = 'Running tools...';
+}
+
+function onAiPermissionRequest(id, requestId, toolName, input) {
+  // Reset current text bubble so next text creates a new one after the permission card
+  aiCurrentAssistantEl = null;
+  aiCurrentText = '';
+
+  // Auto-allow check
+  if (aiAutoAllowTools.has(toolName)) {
+    handlePermission(requestId, true, false);
+    // Show a small status card
+    const container = document.getElementById('ai-messages');
+    const card = document.createElement('div');
+    card.className = 'ai-tool-card';
+    card.innerHTML = `
+      <div class="ai-tool-header" onclick="this.nextElementSibling.classList.toggle('expanded');this.querySelector('.tool-toggle').textContent=this.nextElementSibling.classList.contains('expanded')?'▼':'▶'">
+        <span class="tool-icon">&#9989;</span>
+        <span class="tool-name">${escHtml(toolName)}</span>
+        <span style="color:var(--green);font-size:11px;margin-left:6px">auto-allowed</span>
+        <span class="tool-toggle">&#9654;</span>
+      </div>
+      <div class="ai-tool-body">${escHtml(JSON.stringify(input, null, 2))}</div>
+    `;
+    container.appendChild(card);
+    container.scrollTop = container.scrollHeight;
+    return;
+  }
+
+  // Special handling for AskUserQuestion
+  if (toolName === 'AskUserQuestion') {
+    // Check if a question card was already rendered by onAiToolUse
+    let bound = false;
+    for (const [tuId, info] of aiPendingQuestions) {
+      if (!info.requestId && !info.answered) {
+        info.requestId = requestId;
+        bound = true;
+        break;
+      }
+    }
+    if (!bound) {
+      // No existing card — render one now (control_request arrived without prior tool_use)
+      const tuId = 'ask-' + Date.now();
+      renderAskUserQuestion(id, tuId, input, requestId);
+    }
+    document.getElementById('ai-status-text').textContent = 'Waiting for your choice...';
+    return;
+  }
+
+  const container = document.getElementById('ai-messages');
+  const card = document.createElement('div');
+  card.className = 'ai-tool-card';
+  card.id = 'perm-card-' + requestId;
+  const inputStr = JSON.stringify(input, null, 2);
+  card.innerHTML = `
+    <div class="ai-tool-header" onclick="this.nextElementSibling.classList.toggle('expanded');this.querySelector('.tool-toggle').textContent=this.nextElementSibling.classList.contains('expanded')?'▼':'▶'">
+      <span class="tool-icon">&#128274;</span>
+      <span class="tool-name">${escHtml(toolName)}</span>
+      <span style="font-size:11px;color:var(--orange);margin-left:6px">needs approval</span>
+      <span class="tool-toggle">&#9660;</span>
+    </div>
+    <div class="ai-tool-body expanded">${escHtml(inputStr)}</div>
+    <div class="ai-perm-bar" id="perm-bar-${requestId}">
+      <span class="perm-label">Allow <b>${escHtml(toolName)}</b>?</span>
+      <button class="btn-allow" onclick="handlePermission('${requestId}',true,false)">Allow</button>
+      <button class="btn-allow-session" onclick="handlePermission('${requestId}',true,true,'${escAttr(toolName)}')">Allow for Session</button>
+      <button class="btn-deny" onclick="handlePermission('${requestId}',false,false)">Deny</button>
+    </div>
+  `;
+  container.appendChild(card);
+  container.scrollTop = container.scrollHeight;
+  document.getElementById('ai-status-text').textContent = 'Waiting for approval...';
+}
+
+function handlePermission(requestId, allow, forSession, toolName) {
+  if (forSession && toolName) {
+    aiAutoAllowTools.add(toolName);
+  }
+  const bar = document.getElementById('perm-bar-' + requestId);
+  if (bar) {
+    const statusClass = allow ? 'allowed' : 'denied';
+    const statusText = allow ? (forSession ? '&#10003; Allowed for session' : '&#10003; Allowed') : '&#10007; Denied';
+    bar.outerHTML = `<div class="ai-perm-resolved ${statusClass}">${statusText}</div>`;
+  }
+  api('/api/ai/permission', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({request_id: requestId, allow})
+  });
+  if (allow) {
+    document.getElementById('ai-status-text').textContent = 'Running tool...';
+  }
+}
+
+// -- AskUserQuestion rendering --
+
+function renderAskUserQuestion(id, toolUseId, input, requestId) {
+  const container = document.getElementById('ai-messages');
+  const questions = input.questions || [];
+  if (questions.length === 0) return;
+
+  // Track this question card
+  aiPendingQuestions.set(toolUseId, { requestId: requestId, answered: false, input: input });
+
+  const card = document.createElement('div');
+  card.className = 'ai-question-card';
+  card.id = 'ask-card-' + toolUseId;
+
+  let html = '';
+  questions.forEach((q, qi) => {
+    const isMulti = q.multiSelect === true;
+    html += `<div class="question-text">${escHtml(q.question)}</div>`;
+    html += `<div class="question-options" data-qi="${qi}" data-multi="${isMulti}">`;
+    (q.options || []).forEach((opt, oi) => {
+      html += `<button class="question-opt-btn" data-qi="${qi}" data-oi="${oi}" data-label="${escAttr(opt.label)}" onclick="toggleQuestionOption(this)">`;
+      html += `<span class="opt-label">${escHtml(opt.label)}</span>`;
+      if (opt.description) {
+        html += `<span class="opt-desc">${escHtml(opt.description)}</span>`;
+      }
+      html += `</button>`;
+    });
+    // "Other" option (always available per spec)
+    html += `<button class="question-opt-btn" data-qi="${qi}" data-oi="other" data-label="__other__" onclick="toggleQuestionOption(this)">`;
+    html += `<span class="opt-label">Other...</span>`;
+    html += `<span class="opt-desc">Provide custom input</span>`;
+    html += `</button>`;
+    html += `</div>`;
+  });
+  html += `<div class="question-submit-bar" id="ask-bar-${toolUseId}">`;
+  html += `<button style="background:var(--accent);color:#fff" onclick="submitAskUserAnswer('${escAttr(toolUseId)}')">Confirm</button>`;
+  html += `</div>`;
+
+  card.innerHTML = html;
+  container.appendChild(card);
+  container.scrollTop = container.scrollHeight;
+  document.getElementById('ai-status-text').textContent = 'Waiting for your choice...';
+}
+
+function toggleQuestionOption(btn) {
+  const optionsDiv = btn.parentElement;
+  const isMulti = optionsDiv.dataset.multi === 'true';
+
+  if (btn.dataset.label === '__other__') {
+    // If clicking "Other", check if already expanded
+    if (btn.classList.contains('selected') && btn.querySelector('input')) return;
+    if (!isMulti) {
+      optionsDiv.querySelectorAll('.question-opt-btn').forEach(b => {
+        b.classList.remove('selected');
+        const inp = b.querySelector('input');
+        if (inp) inp.remove();
+      });
+    }
+    btn.classList.toggle('selected');
+    if (btn.classList.contains('selected') && !btn.querySelector('input')) {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.placeholder = 'Type your answer...';
+      input.className = 'other-input';
+      input.style.cssText = 'width:100%;margin-top:4px;padding:4px 8px;background:var(--bg-input);border:1px solid var(--border);color:var(--text);font-size:12px;border-radius:3px;';
+      input.onclick = function(e) { e.stopPropagation(); };
+      btn.appendChild(input);
+      input.focus();
+    }
+    return;
+  }
+
+  if (!isMulti) {
+    // Single select: deselect all others in this question group
+    optionsDiv.querySelectorAll('.question-opt-btn').forEach(b => {
+      b.classList.remove('selected');
+      const inp = b.querySelector('input');
+      if (inp) inp.remove();
+    });
+    btn.classList.add('selected');
+  } else {
+    btn.classList.toggle('selected');
+  }
+}
+
+function submitAskUserAnswer(toolUseId) {
+  const card = document.getElementById('ask-card-' + toolUseId);
+  if (!card) return;
+
+  const info = aiPendingQuestions.get(toolUseId);
+  if (!info || info.answered) return;
+  info.answered = true;
+
+  const questions = card.querySelectorAll('.question-options');
+  const answers = {};
+
+  questions.forEach(optionsDiv => {
+    const qi = optionsDiv.dataset.qi;
+    const isMulti = optionsDiv.dataset.multi === 'true';
+    const selected = optionsDiv.querySelectorAll('.question-opt-btn.selected');
+
+    if (selected.length === 0) return;
+
+    const labels = [];
+    selected.forEach(btn => {
+      if (btn.dataset.label === '__other__') {
+        const inp = btn.querySelector('input');
+        const otherText = inp ? inp.value.trim() : '';
+        if (otherText) labels.push(otherText);
+      } else {
+        labels.push(btn.dataset.label);
+      }
+    });
+
+    // Key by question index (string), value is string[] — matches hapi format
+    answers[String(qi)] = labels;
+  });
+
+  // Replace submit bar with resolved state
+  const bar = document.getElementById('ask-bar-' + toolUseId);
+  if (bar) {
+    const answerSummary = Object.values(answers).map(a => a.join(', ')).join(' | ') || '(no selection)';
+    bar.outerHTML = `<div class="question-resolved" style="padding:6px 12px;font-size:11px;color:var(--accent);border-top:1px solid var(--border)">&#10003; ${escHtml(answerSummary)}</div>`;
+  }
+
+  // Disable all option buttons
+  card.querySelectorAll('.question-opt-btn').forEach(btn => {
+    btn.disabled = true;
+    btn.style.cursor = 'default';
+    btn.style.opacity = '0.7';
+    btn.onclick = null;
+  });
+
+  if (info.requestId) {
+    // Have requestId from control_request → respond via permission API
+    const updatedInput = Object.assign({}, info.input, { answers: answers });
+    api('/api/ai/permission', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ request_id: info.requestId, allow: true, updated_input: updatedInput })
+    });
+  } else {
+    // No requestId (bypass mode) → send as user message
+    const answerText = Object.entries(answers).map(([q, a]) => `${a}`).join(', ');
+    api('/api/ai/send', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ text: answerText })
+    }).catch(() => {});
+  }
+  document.getElementById('ai-status-text').textContent = 'Running...';
+}
+
+function onAiPermissionCancel(id, requestId) {
+  const bar = document.getElementById('perm-bar-' + requestId);
+  if (bar) {
+    bar.outerHTML = '<div class="ai-perm-resolved" style="color:var(--text-dim)">Cancelled</div>';
+  }
+  // Also handle AskUserQuestion cards by requestId
+  for (const [tuId, info] of aiPendingQuestions) {
+    if (info.requestId === requestId && !info.answered) {
+      info.answered = true;
+      const askBar = document.getElementById('ask-bar-' + tuId);
+      if (askBar) {
+        askBar.outerHTML = '<div class="question-resolved" style="padding:6px 12px;font-size:11px;color:var(--text-dim);border-top:1px solid var(--border)">Cancelled</div>';
+      }
+      const askCard = document.getElementById('ask-card-' + tuId);
+      if (askCard) {
+        askCard.querySelectorAll('.question-opt-btn').forEach(btn => {
+          btn.disabled = true;
+          btn.style.cursor = 'default';
+          btn.style.opacity = '0.7';
+          btn.onclick = null;
+        });
+      }
+      break;
+    }
+  }
+}
+
+function cancelAiMessage() {
+  aiUserCancelled = true;
+  stopAiMcpLogPolling();
+  api('/api/ai/cancel', {method: 'POST'});
+}
+
+function resetAiChat() {
+  stopAiMcpLogPolling();
+  api('/api/ai/reset', {method: 'POST'}).then(() => {
+    document.getElementById('ai-messages').innerHTML = '';
+    aiCurrentAssistantEl = null;
+    aiCurrentText = '';
+    aiBusy = false;
+    aiCurrentMsgId = null;
+    aiAutoAllowTools.clear();
+    aiPendingQuestions.clear();
+    updateAiButtons();
+    document.getElementById('ai-status-text').textContent = 'Ready';
+  });
+}
+
+function updateAiButtons() {
+  document.getElementById('ai-send-btn').disabled = aiBusy || !aiWorkspaceReady;
+  document.getElementById('ai-send-btn').style.display = aiBusy ? 'none' : 'inline-block';
+  document.getElementById('ai-stop-btn').style.display = aiBusy ? 'inline-block' : 'none';
+}
+
+function addAiErrorMsg(error) {
+  const container = document.getElementById('ai-messages');
+  const el = document.createElement('div');
+  el.className = 'ai-msg error';
+  el.textContent = error;
+  container.appendChild(el);
+  container.scrollTop = container.scrollHeight;
+}
+
+// -- AI Settings: cached providers data for onChange --
+let _aiProviders = [];
+
+function showAiSettings() {
+  api('/api/ai/config').then(cfg => {
+    _aiProviders = cfg.providers || [];
+    const providerSel = document.getElementById('ai-cfg-provider');
+    providerSel.innerHTML = '';
+    _aiProviders.forEach((p, i) => {
+      const opt = document.createElement('option');
+      opt.value = i;
+      opt.textContent = p.name;
+      providerSel.appendChild(opt);
+    });
+    if (_aiProviders.length === 0) {
+      const opt = document.createElement('option');
+      opt.value = 0;
+      opt.textContent = '(no providers configured)';
+      providerSel.appendChild(opt);
+    }
+    const selIdx = Math.min(cfg.selected_provider || 0, Math.max(_aiProviders.length - 1, 0));
+    providerSel.value = selIdx;
+    updateProviderFields();
+    // Override model selection if saved
+    if (cfg.selected_model) {
+      const modelSel = document.getElementById('ai-cfg-model');
+      for (let i = 0; i < modelSel.options.length; i++) {
+        if (modelSel.options[i].value === cfg.selected_model) {
+          modelSel.value = cfg.selected_model;
+          break;
+        }
+      }
+    }
+    document.getElementById('ai-cfg-workspace').value = cfg.workspace || '';
+    document.getElementById('ai-settings-overlay').style.display = 'flex';
+  });
+}
+
+function updateProviderFields() {
+  const idx = parseInt(document.getElementById('ai-cfg-provider').value) || 0;
+  const provider = _aiProviders[idx] || {};
+  // Populate Model dropdown
+  const modelSel = document.getElementById('ai-cfg-model');
+  modelSel.innerHTML = '';
+  const models = provider.models || [];
+  models.forEach(m => {
+    const opt = document.createElement('option');
+    opt.value = m;
+    opt.textContent = m;
+    modelSel.appendChild(opt);
+  });
+  if (models.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = '(none)';
+    modelSel.appendChild(opt);
+  }
+  // Select default model
+  const defaultModel = provider.default_model || '';
+  if (defaultModel) modelSel.value = defaultModel;
+  // Set Permission Mode
+  const permSel = document.getElementById('ai-cfg-permission');
+  permSel.value = provider.permission_mode || 'default';
+}
+
+function hideAiSettings() {
+  document.getElementById('ai-settings-overlay').style.display = 'none';
+}
+
+function saveAiSettings() {
+  const selectedProvider = parseInt(document.getElementById('ai-cfg-provider').value) || 0;
+  const selectedModel = document.getElementById('ai-cfg-model').value || '';
+  const permissionMode = document.getElementById('ai-cfg-permission').value || 'default';
+  const workspace = document.getElementById('ai-cfg-workspace').value.trim();
+  const cfg = {
+    selected_provider: selectedProvider,
+    selected_model: selectedModel,
+    permission_mode: permissionMode,
+    workspace: workspace,
+  };
+  api('/api/ai/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(cfg)
+  }).then(() => {
+    // If model changed, notify backend to restart CLI with new env
+    if (selectedModel) {
+      api('/api/ai/model', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ model: selectedModel })
+      }).catch(() => {});
+    }
+    hideAiSettings();
+    if (workspace) {
+      enableAiInput();
+    }
+  });
+}
+
+// ===== Init =====
+connectWS();
+setTimeout(refreshAll, 1000);
+setTimeout(detectProjectRoot, 2000);
+// Check if AI workspace is already configured (e.g. page reload after attach)
+setTimeout(() => {
+  api('/api/ai/config').then(cfg => {
+    if (cfg.workspace) enableAiInput();
+  }).catch(() => {});
+}, 1500);
+</script>
+
+
+
+  <!-- Detach Waiting Overlay -->
+  <div id="detach-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:300;align-items:center;justify-content:center">
+    <div style="background:var(--bg-panel);border:1px solid var(--border);border-radius:8px;padding:40px 50px;text-align:center;box-shadow:0 8px 32px rgba(0,0,0,0.4)">
+      <div style="font-size:24px;margin-bottom:12px;animation:spin 1s linear infinite;display:inline-block">&#9881;</div>
+      <div style="font-size:14px;color:var(--text-bright)">Detaching...</div>
+      <div style="font-size:12px;color:var(--text-dim);margin-top:8px">Releasing process, please wait...</div>
+    </div>
+  </div>
+
+  <!-- AI Settings Dialog -->
+  <div id="ai-settings-overlay" onclick="if(event.target===this)hideAiSettings()">
+    <div id="ai-settings-dialog">
+      <div class="dialog-header">
+        <span>AI Chat Settings</span>
+        <span onclick="hideAiSettings()" style="cursor:pointer;color:var(--text-dim);font-size:18px;line-height:1">&times;</span>
+      </div>
+      <div class="dialog-body">
+        <div>
+          <label>AI Provider</label>
+          <select id="ai-cfg-provider" onchange="updateProviderFields()"></select>
+        </div>
+        <div>
+          <label>Model</label>
+          <select id="ai-cfg-model"></select>
+        </div>
+        <div>
+          <label>Permission Mode</label>
+          <select id="ai-cfg-permission">
+            <option value="default">default</option>
+            <option value="acceptEdits">acceptEdits</option>
+            <option value="plan">plan</option>
+            <option value="bypassPermissions">bypassPermissions</option>
+          </select>
+        </div>
+        <div>
+          <label>Workspace Path</label>
+          <input id="ai-cfg-workspace" placeholder="Auto-detected from project root">
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button onclick="hideAiSettings()" style="background:var(--bg-input);color:var(--text)">Cancel</button>
+        <button onclick="saveAiSettings()" style="background:var(--accent);color:#fff;border-color:var(--accent)">Save</button>
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>

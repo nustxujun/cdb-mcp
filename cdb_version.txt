@@ -1,0 +1,1 @@
+Opened log file 'cdb_version.txt'

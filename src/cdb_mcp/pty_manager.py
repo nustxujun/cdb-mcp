@@ -6,6 +6,7 @@ import os
 import re
 import time
 import shutil
+from pathlib import Path
 from threading import Thread, Lock
 from typing import Optional, List, Callable
 
@@ -59,18 +60,43 @@ def _build_symbol_path_arg(symbol_paths: Optional[List[str]] = None) -> str:
     return f'-y "{joined}"'
 
 
+def _repo_root() -> Path:
+    """cdb-mcp repository root (parent of src/)."""
+    return Path(__file__).resolve().parents[2]
+
+
+def _resolve_cdb_path(path: str) -> Optional[str]:
+    """Resolve cdb path; relative paths are anchored at the repo root."""
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        candidate = _repo_root() / candidate
+    if candidate.is_file():
+        return str(candidate.resolve())
+    return None
+
+
+def _bundled_cdb_path() -> Optional[str]:
+    """Bundled cdb at <repo>/cdb_exe/cdb.exe (relative layout)."""
+    return _resolve_cdb_path("cdb_exe/cdb.exe")
+
+
 def _find_cdb() -> str:
-    """Resolve cdb.exe path from environment or PATH."""
+    """Resolve cdb.exe path: bundled copy > CDB_PATH > PATH > well-known installs."""
+    bundled = _bundled_cdb_path()
+    if bundled:
+        return bundled
+
     env_path = os.environ.get("CDB_PATH")
-    if env_path and os.path.isfile(env_path):
-        return env_path
+    if env_path:
+        resolved = _resolve_cdb_path(env_path)
+        if resolved:
+            return resolved
 
     found = shutil.which("cdb.exe") or shutil.which("cdb")
     if found:
         return found
 
     well_known_paths = [
-        r"C:\Program Files\WindowsApps\Microsoft.WinDbg_1.2601.12001.0_x64__8wekyb3d8bbwe\amd64\cdb.exe",
         r"C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe",
     ]
     for p in well_known_paths:
@@ -78,7 +104,7 @@ def _find_cdb() -> str:
             return p
 
     raise FileNotFoundError(
-        "Cannot find cdb.exe. Set CDB_PATH environment variable or add cdb.exe to PATH."
+        "Cannot find cdb.exe. Bundle it under cdb_exe/cdb.exe, or set CDB_PATH."
     )
 
 

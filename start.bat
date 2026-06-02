@@ -2,6 +2,10 @@
 title CDB-MCP Server
 cd /d "%~dp0"
 
+:: Bundled Windows SDK cdb (avoids Store WinDbg access denied)
+set "CDB_PATH=%~dp0cdb_exe\cdb.exe"
+set "PATH=%~dp0cdb_exe;%PATH%"
+
 :: Check Python
 where python >nul 2>&1
 if %errorlevel% neq 0 (
